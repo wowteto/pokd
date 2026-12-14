@@ -64,7 +64,7 @@ done by documentation alone.
 | L2 | PER legal classification per jurisdiction | BLOCKED | requires counsel; matrix exists, no opinions |
 | L3 | Regulated-profile activation policy | NOT STARTED | deliberately disabled |
 | L4 | PER-M marketplace activation | NOT STARTED | code gate keeps transfers disabled |
-| L5 | Real customer, order, payment provider | BLOCKED | external parties; no invented revenue |
+| L5 | Real customer, order, payment provider | BLOCKED | external parties; no invented revenue. Universal webhook rail is proven end-to-end (HMAC verify, amount/currency/provider binding, settlement confirmed on-chain) via `scripts/localnet.ps1 -Action webhook-test` (2026-12-14 PASS); what remains blocked is a real PSP account/customer, not the rail. |
 | L6 | Tax/accounting treatment | BLOCKED | counsel/accountant required |
 
 ## 6. What "usable now" means

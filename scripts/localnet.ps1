@@ -20,7 +20,7 @@
 param(
     [int]$Nodes = 4,
     [string]$ChainId = "pokd-localnet-1",
-    [ValidateSet("init", "start", "stop", "test", "authority-test", "per-test", "gov-test", "home-test", "restart")]
+    [ValidateSet("init", "start", "stop", "test", "authority-test", "per-test", "gov-test", "home-test", "webhook-test", "restart")]
     [string]$Action = "test"
 )
 
@@ -608,6 +608,161 @@ function Test-HomeNode {
     }
 }
 
+function Test-WebhookSettlement {
+    # Universal PSP webhook rail (audit F-02/F-17 + mainnet L5 groundwork):
+    # a provider-agnostic HMAC-signed webhook settles an on-chain settlement
+    # through the gateway. Any PSP that can sign webhooks works — no specific
+    # payment company integration. Proves: bad signature rejected, amount
+    # mismatch rejected, correct signature settles on-chain.
+    $gwExe = Join-Path $script:ChainDir "build/mobilegw.exe"
+    Push-Location $script:ChainDir
+    try {
+        go build -o build/mobilegw.exe ./cmd/mobilegw
+        if ($LASTEXITCODE -ne 0) { throw "mobilegw build failed" }
+    } finally {
+        Pop-Location
+    }
+
+    $secret = "webhook-test-secret-do-not-use-in-prod"
+    $rpc0 = Get-Port 0 26657
+
+    Start-Network | Out-Null
+    $gwProc = $null
+    try {
+        Wait-Rpc "http://127.0.0.1:$rpc0/status" {
+            $st = Invoke-RestMethod "http://127.0.0.1:$rpc0/status" -TimeoutSec 2
+            if ([int64]$st.result.sync_info.latest_block_height -ge 12) { $st } else { $null }
+        } | Out-Null
+
+        $gwProc = Start-Process -FilePath $gwExe -ArgumentList @(
+            "-pokdd", $script:Binary,
+            "-home", (Get-NodeHome 0),
+            "-chain-id", $ChainId,
+            "-node", "tcp://127.0.0.1:$rpc0",
+            "-rpc", "http://127.0.0.1:$rpc0",
+            "-listen", "127.0.0.1:8080",
+            "-webhook-secret", $secret
+        ) -PassThru -NoNewWindow `
+            -RedirectStandardOutput (Join-Path $script:ChainDir "build/webhook-gw.log") `
+            -RedirectStandardError (Join-Path $script:ChainDir "build/webhook-gw.err.log")
+        Write-Host "gateway started (pid $($gwProc.Id))"
+
+        $info = $null
+        for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Seconds 1
+            try { $info = Invoke-RestMethod "http://127.0.0.1:8080/info" -TimeoutSec 3; break } catch { }
+        }
+        if ($null -eq $info) {
+            Get-Content (Join-Path $script:ChainDir "build/webhook-gw.err.log") -Tail 5 -ErrorAction SilentlyContinue
+            throw "gateway did not become ready"
+        }
+
+        $h0 = [int64](Invoke-RestMethod "http://127.0.0.1:$rpc0/status" -TimeoutSec 5).result.sync_info.latest_block_height
+
+        # Create a settlement against the genesis mock-bank provider
+        # (signer = validator account, which is also the gateway relayer).
+        $txArgs = @("tx", "settlement", "create-settlement",
+            "--provider-id", "mock-bank",
+            "--reward-id", "reward-webhook-1",
+            "--amount", "5000", "--currency", "USD",
+            "--payer-ref", "payer-1", "--payee-ref", "payee-1",
+            "--from", "validator", "--keyring-backend", "test", "--home", (Get-NodeHome 0),
+            "--chain-id", $ChainId, "--node", "tcp://127.0.0.1:$rpc0",
+            "--yes", "--gas", "auto", "--gas-adjustment", "1.5", "--fees", "0upokd",
+            "--output", "json")
+        $raw = Invoke-Pokdd @txArgs
+        $resp = $raw | ConvertFrom-Json
+        if ($resp.code -ne 0) { throw "create-settlement rejected: code=$($resp.code) log=$($resp.raw_log)" }
+        Write-Host "settlement tx: $($resp.txhash)"
+
+        # Settlement ids are deterministic: sha256(domain|provider|rights|
+        # reward|be64(amount)|be64(nonce)) with nonce starting at block height.
+        function Settlement-Id([long]$Nonce) {
+            $ms = New-Object System.IO.MemoryStream
+            $w = { param($s) $b = [System.Text.Encoding]::UTF8.GetBytes($s); $ms.Write($b, 0, $b.Length) }
+            & $w "pokd/settlement/v1"
+            & $w "mock-bank"
+            & $w ""
+            & $w "reward-webhook-1"
+            $be = [System.BitConverter]::GetBytes([uint64]5000)
+            [Array]::Reverse($be); $ms.Write($be, 0, 8)
+            $bn = [System.BitConverter]::GetBytes([uint64]$Nonce)
+            [Array]::Reverse($bn); $ms.Write($bn, 0, 8)
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            $hash = $sha.ComputeHash($ms.ToArray())
+            return (-join ($hash | ForEach-Object { $_.ToString("x2") }))
+        }
+        function Get-SettlementState([string]$Id) {
+            $rawQ = Invoke-Pokdd query settlement settlement $Id --home (Get-NodeHome 0) --node "tcp://127.0.0.1:$rpc0" --output json
+            return (($rawQ | ConvertFrom-Json).settlement)
+        }
+
+        $settlementId = $null
+        for ($i = 0; $i -lt 60 -and $null -eq $settlementId; $i++) {
+            foreach ($nonce in ($h0)..($h0 + 30)) {
+                $candidate = Settlement-Id $nonce
+                try {
+                    $s = Get-SettlementState $candidate
+                    if ($s -and $s.status -eq "pending") { $settlementId = $candidate; break }
+                } catch { }
+            }
+            if ($null -eq $settlementId) { Start-Sleep -Seconds 1 }
+        }
+        if ($null -eq $settlementId) { throw "created settlement not found by deterministic id" }
+        Write-Host "settlement id: $settlementId (pending)"
+
+        function Send-Webhook([string]$Body, [string]$SigHex) {
+            try {
+                return Invoke-RestMethod -Uri "http://127.0.0.1:8080/webhooks/mock-bank" -Method Post `
+                    -Body $Body -ContentType "application/json" `
+                    -Headers @{ "X-POKD-Signature" = $SigHex } -TimeoutSec 60
+            } catch {
+                $statusCode = $null
+                if ($_.Exception.Response) { $statusCode = [int]$_.Exception.Response.StatusCode }
+                return @{ http_error = $statusCode; message = $_.Exception.Message }
+            }
+        }
+        function Sign-Body([string]$Body) {
+            $hmac = New-Object System.Security.Cryptography.HMACSHA256
+            $hmac.Key = [System.Text.Encoding]::UTF8.GetBytes($secret)
+            $sig = $hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Body))
+            return (-join ($sig | ForEach-Object { $_.ToString("x2") }))
+        }
+
+        # 1. Bad signature must be rejected (401) and settle nothing.
+        $goodBody = "{`"idempotency_key`":`"$settlementId`",`"provider_ref`":`"psp-tx-001`",`"status`":`"succeeded`",`"amount`":5000,`"currency`":`"USD`"}"
+        $bad = Send-Webhook $goodBody ("00" * 32)
+        if ($bad.http_error -ne 401) { throw "bad-signature webhook not rejected with 401: $($bad | ConvertTo-Json -Compress)" }
+        Write-Host "bad signature rejected (401)"
+
+        # 2. Valid signature but wrong amount must be rejected (400).
+        $wrongAmtBody = "{`"idempotency_key`":`"$settlementId`",`"provider_ref`":`"psp-tx-001`",`"status`":`"succeeded`",`"amount`":4999,`"currency`":`"USD`"}"
+        $wrong = Send-Webhook $wrongAmtBody (Sign-Body $wrongAmtBody)
+        if ($wrong.http_error -ne 400) { throw "amount-mismatch webhook not rejected with 400: $($wrong | ConvertTo-Json -Compress)" }
+        Write-Host "amount mismatch rejected (400)"
+
+        # 3. Correct HMAC webhook settles the on-chain settlement.
+        $ok = Send-Webhook $goodBody (Sign-Body $goodBody)
+        Write-Host "webhook response: $($ok | ConvertTo-Json -Compress)"
+        if ($ok.status -ne "succeeded" -or $ok.settlement_id -ne $settlementId) { throw "webhook did not settle: $($ok | ConvertTo-Json -Compress)" }
+        Write-Host "webhook accepted: status=$($ok.status) settlement_id=$($ok.settlement_id)"
+
+        $final = $null
+        for ($i = 0; $i -lt 30 -and $null -eq $final; $i++) {
+            Start-Sleep -Seconds 2
+            try {
+                $s = Get-SettlementState $settlementId
+                if ($s.status -eq "settled") { $final = $s }
+            } catch { }
+        }
+        if ($null -eq $final) { throw "settlement never became settled on-chain" }
+        Write-Host "PASS: universal webhook rail verified end-to-end (bad-sig 401, amount-mismatch 400, correct HMAC -> settled; provider=$($final.provider_id) amount=$($final.amount) $($final.currency))"
+    } finally {
+        if ($gwProc) { Stop-Process -Id $gwProc.Id -Force -ErrorAction SilentlyContinue }
+        Stop-Network
+    }
+}
+
 Push-Location $script:ChainDir
 try {
     switch ($Action) {
@@ -620,6 +775,7 @@ try {
         "per-test" { Initialize-Network; Test-RightsFlow }
         "gov-test" { Initialize-Network; Test-GovernanceFlow }
         "home-test" { Initialize-Network; Test-HomeNode }
+        "webhook-test" { Initialize-Network; Test-WebhookSettlement }
     }
 } finally {
     Pop-Location

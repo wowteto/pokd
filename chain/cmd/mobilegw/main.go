@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -607,8 +608,12 @@ func (g *gateway) handleEVMConfirm(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "settlement is not pending")
 		return
 	}
-	recordAmountFloat, _ := record["amount"].(float64)
-	recordAmount := big.NewInt(int64(recordAmountFloat))
+	recordAmountVal, err := settlementAmount(record)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "settlement amount parse: "+err.Error())
+		return
+	}
+	recordAmount := big.NewInt(recordAmountVal)
 	if amount.Cmp(recordAmount) != 0 {
 		writeErr(w, http.StatusBadRequest, "amount_wei does not equal the on-chain settlement amount")
 		return
@@ -671,6 +676,22 @@ func isEVMAddress(s string) bool {
 	return err == nil
 }
 
+// settlementAmount extracts the amount from a settlement query record.
+// ProtoJSON encodes int64 amounts as strings, so accept string, float64,
+// and json.Number forms (audit: webhook e2e caught a string-amount bug).
+func settlementAmount(record map[string]any) (int64, error) {
+	switch v := record["amount"].(type) {
+	case float64:
+		return int64(v), nil
+	case string:
+		return strconv.ParseInt(v, 10, 64)
+	case json.Number:
+		return v.Int64()
+	default:
+		return 0, fmt.Errorf("unexpected amount type %T", record["amount"])
+	}
+}
+
 // handleWebhook verifies a generic provider webhook (HMAC) and relays the
 // outcome to x/settlement. Works with any PSP that can sign webhooks;
 // no specific provider integration is required.
@@ -709,8 +730,12 @@ func (g *gateway) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "currency mismatch")
 		return
 	}
-	amountFloat, _ := record["amount"].(float64)
-	if ev.Amount != int64(amountFloat) {
+	recordAmount, err := settlementAmount(record)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "settlement amount parse: "+err.Error())
+		return
+	}
+	if ev.Amount != recordAmount {
 		writeErr(w, http.StatusBadRequest, "amount mismatch")
 		return
 	}
