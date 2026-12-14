@@ -5,7 +5,9 @@
 
 .DESCRIPTION
   1. Initializes and starts the 4-validator tokenless localnet.
-  2. Starts the mobile gateway (chain/build/mobilegw.exe) on 0.0.0.0:8080.
+  2. Starts the mobile gateway (chain/build/mobilegw.exe) on 127.0.0.1:8080
+     (the emulator reaches the host loopback via 10.0.2.2; the gateway refuses
+     non-loopback binds without an auth token — audit F-03).
   3. Boots the `pokd` AVD headless and installs the debug APK.
   4. Launches the app with autopilot=1 (register -> task -> verify -> sign -> submit -> PoMV poll).
   5. Polls the UI dump for POMV_RECORDS>0, captures a screenshot, stops everything.
@@ -60,7 +62,7 @@ try {
         "-chain-id", "pokd-localnet-1",
         "-node", "tcp://127.0.0.1:26657",
         "-rpc", "http://127.0.0.1:26657",
-        "-listen", "0.0.0.0:8080"
+        "-listen", "127.0.0.1:8080"
     ) -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $buildDir "mobilegw.log") -RedirectStandardError (Join-Path $buildDir "mobilegw.err.log")
     Write-Host "gateway pid=$($gwProc.Id)"
     Start-Sleep -Seconds 3

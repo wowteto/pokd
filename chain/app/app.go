@@ -275,6 +275,7 @@ func NewPOKDApp(
 		appCodec,
 		app.IdentityKeeper,
 		app.SettlementKeeper,
+		app.VerificationKeeper,
 	)
 	app.AgentKeeper = agentkeeper.NewKeeper(
 		runtime.NewKVStoreService(keys[agenttypes.StoreKey]),

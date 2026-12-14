@@ -6,6 +6,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	settlementtypes "github.com/pokd/pokd/chain/x/settlement/types"
+	verificationtypes "github.com/pokd/pokd/chain/x/verification/types"
 
 	"github.com/pokd/pokd/chain/x/economics/types"
 )
@@ -20,17 +21,25 @@ type SettlementKeeper interface {
 	GetSettlement(ctx sdk.Context, id string) (*settlementtypes.SettlementRecord, bool, error)
 }
 
+// VerificationKeeper is the subset of x/verification used to bind PoMV
+// contribution proofs to real on-chain verification records (audit F-07).
+type VerificationKeeper interface {
+	GetPomv(ctx sdk.Context, taskID string) ([]*verificationtypes.PomvRecord, error)
+	GetVerifierByPubkey(ctx sdk.Context, pubkey []byte) (*verificationtypes.VerifierRecord, bool, error)
+}
+
 // Keeper stores budgets, contribution proofs, service tasks and rewards.
 type Keeper struct {
 	storeService store.KVStoreService
 	cdc          codec.BinaryCodec
 	identity     IdentityKeeper
 	settlement   SettlementKeeper
+	verification VerificationKeeper
 }
 
 // NewKeeper creates the economics keeper.
-func NewKeeper(storeService store.KVStoreService, cdc codec.BinaryCodec, identity IdentityKeeper, settlement SettlementKeeper) Keeper {
-	return Keeper{storeService: storeService, cdc: cdc, identity: identity, settlement: settlement}
+func NewKeeper(storeService store.KVStoreService, cdc codec.BinaryCodec, identity IdentityKeeper, settlement SettlementKeeper, verification VerificationKeeper) Keeper {
+	return Keeper{storeService: storeService, cdc: cdc, identity: identity, settlement: settlement, verification: verification}
 }
 
 func (k Keeper) GetParams(ctx sdk.Context) (*types.Params, error) {
@@ -119,6 +128,31 @@ func (k Keeper) setProof(ctx sdk.Context, p *types.ContributionProofRecord) erro
 		return err
 	}
 	return k.storeService.OpenKVStore(ctx).Set(types.ProofByDidKey(p.Did, p.ProofId), []byte(p.ProofId))
+}
+
+// proofConsumedBy returns the consuming task id for a spent proof (audit
+// F-07: a proof may complete at most one service task/order).
+func (k Keeper) proofConsumedBy(ctx sdk.Context, proofID string) (string, bool, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.ConsumedProofKey(proofID))
+	if err != nil || bz == nil {
+		return "", false, err
+	}
+	return string(bz), true, nil
+}
+
+func (k Keeper) markProofConsumed(ctx sdk.Context, proofID, taskID string) error {
+	return k.storeService.OpenKVStore(ctx).Set(types.ConsumedProofKey(proofID), []byte(taskID))
+}
+
+// IsProofConsumed reports the consumer id of a spent proof (audit F-07
+// cross-module single-use). Exported for x/nodecapital order completion.
+func (k Keeper) IsProofConsumed(ctx sdk.Context, proofID string) (string, bool, error) {
+	return k.proofConsumedBy(ctx, proofID)
+}
+
+// ConsumeProof marks a proof spent by the given consumer (task/order id).
+func (k Keeper) ConsumeProof(ctx sdk.Context, proofID, consumerID string) error {
+	return k.markProofConsumed(ctx, proofID, consumerID)
 }
 
 // GetProofsByDid returns all proofs for a DID.

@@ -46,6 +46,7 @@ func setup(t *testing.T) (keeper.Keeper, sdk.Context) {
 	id := &mockIdentity{controllers: map[string]map[string]bool{
 		"did:pokd:principal1": {principalAddr: true},
 		"did:pokd:subagent1":  {principalAddr: true},
+		"did:pokd:agent1":     {agentAddr: true},
 	}}
 	k := keeper.NewKeeper(ss, encCfg.Codec, id)
 	require.NoError(t, k.InitGenesis(ctx, &types.GenesisState{

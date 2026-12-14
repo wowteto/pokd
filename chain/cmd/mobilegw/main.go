@@ -40,8 +40,16 @@ type gateway struct {
 	node          string // tcp://host:port for CLI
 	rpcHTTP       string // http://host:port for RPC proxy
 	owner         string // relayer account address (from keyring)
+	account       string // keyring account name used for relayed txs
 	webhookSecret string
-	authToken     string // shared API token; empty = no client auth (loopback devnet)
+	authToken     string // shared API token; empty = no client auth (loopback devnet only)
+
+	// EVM confirmation rail (audit F-02): disabled unless evmRPC is pinned by
+	// the operator. Client-supplied RPC URLs are never used.
+	evmRPC            string
+	evmChainID        string
+	evmConfirmations  int64
+	consumedEVMHashes map[string]string // lower(txHash) -> settlementID (in-memory; see audit report)
 
 	mu    sync.Mutex
 	tasks map[string]*taskInfo // by task id
@@ -66,6 +74,9 @@ func main() {
 	account := flag.String("account", "validator", "relayer account name in keyring")
 	webhookSecret := flag.String("webhook-secret", "", "HMAC secret for payment webhooks (default: $POKD_WEBHOOK_SECRET, else a random ephemeral secret)")
 	authToken := flag.String("token", "", "shared API token clients must send as X-POKD-Token (default: $POKD_GATEWAY_TOKEN; empty = no auth, loopback devnet only)")
+	evmRPC := flag.String("evm-rpc", "", "operator-pinned EVM JSON-RPC URL for /evm/confirm (empty = endpoint disabled)")
+	evmChainID := flag.String("evm-chain-id", "", "expected EVM chain ID as hex (e.g. 0x1) for /evm/confirm; empty = no chain pin")
+	evmConfirmations := flag.Int64("evm-confirmations", 12, "minimum confirmations required for /evm/confirm")
 	flag.Parse()
 
 	// Webhook secret resolution: flag > env > random ephemeral. A hardcoded
@@ -86,10 +97,10 @@ func main() {
 	if token == "" {
 		token = os.Getenv("POKD_GATEWAY_TOKEN")
 	}
-	// Loud warning when binding beyond loopback without client auth: the
-	// gateway submits transactions with the operator's relayer key.
+	// Audit F-03: fail closed — never bind beyond loopback without client
+	// auth, because this gateway submits transactions with the operator key.
 	if token == "" && !isLoopbackListen(*listen) {
-		fmt.Fprintln(os.Stderr, "WARNING mobilegw: listen address is not loopback and no -token/$POKD_GATEWAY_TOKEN is set; anyone who can reach this port can relay transactions through the operator key. Bind loopback or set a token.")
+		fatal(fmt.Errorf("refusing to listen on non-loopback %q without -token/$POKD_GATEWAY_TOKEN: the gateway relays transactions through the operator key; bind loopback or set a token", *listen))
 	}
 
 	owner, err := resolveOwner(*pokdd, *home, *account)
@@ -99,7 +110,9 @@ func main() {
 	g := &gateway{
 		pokdd: *pokdd, home: *home, chainID: *chainID,
 		node: *node, rpcHTTP: strings.TrimSuffix(*rpcHTTP, "/"),
-		owner: owner, webhookSecret: secret, authToken: token, tasks: map[string]*taskInfo{},
+		owner: owner, account: *account, webhookSecret: secret, authToken: token,
+		evmRPC: strings.TrimSuffix(*evmRPC, "/"), evmChainID: *evmChainID, evmConfirmations: *evmConfirmations,
+		consumedEVMHashes: map[string]string{}, tasks: map[string]*taskInfo{},
 	}
 
 	mux := http.NewServeMux()
@@ -144,6 +157,12 @@ func (g *gateway) withAuth(next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Provider webhooks authenticate by HMAC, not the mobile token
+		// (audit F-17iii); all other routes require the token.
+		if strings.HasPrefix(r.URL.Path, "/webhooks/") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		got := r.Header.Get("X-POKD-Token")
 		if subtle.ConstantTimeCompare([]byte(got), []byte(g.authToken)) != 1 {
 			writeErr(w, http.StatusUnauthorized, "invalid token")
@@ -196,7 +215,7 @@ func runCaptured(name string, args ...string) ([]byte, error) {
 // runTx executes a pokdd tx with retries (early-height state races are known).
 func (g *gateway) runTx(args ...string) (map[string]any, error) {
 	full := append([]string{"tx"}, args...)
-	full = append(full, "--from", "validator", "--keyring-backend", "test", "--home", g.home,
+	full = append(full, "--from", g.account, "--keyring-backend", "test", "--home", g.home,
 		"--chain-id", g.chainID, "--node", g.node, "--yes", "--gas", "400000",
 		"--fees", "0upokd", "--output", "json")
 
@@ -549,21 +568,82 @@ type evmConfirmRequest struct {
 	AmountWei    string `json:"amount_wei"`
 }
 
-// handleEVMConfirm verifies an external-chain payment receipt (any EVM chain,
-// no provider account needed) and submits the settlement confirmation.
+// handleEVMConfirm verifies an external-chain payment receipt and submits
+// the settlement confirmation. Audit F-02 hardening: the endpoint is disabled
+// unless the operator pins an RPC URL (-evm-rpc); the client-supplied rpc_url
+// is ignored (SSRF/forged-RPC prevention). The on-chain settlement is loaded
+// first and the payment must match its exact amount and its payee_ref (which
+// must be an EVM address for this rail), the chain ID must match the pin, the
+// tx must be buried under the configured confirmation depth, and each txHash
+// may confirm at most one settlement (in-memory registry; see audit report
+// for the restart limitation).
 func (g *gateway) handleEVMConfirm(w http.ResponseWriter, r *http.Request) {
+	if g.evmRPC == "" {
+		writeErr(w, http.StatusServiceUnavailable, "EVM confirmation disabled: operator has not configured -evm-rpc")
+		return
+	}
 	var req evmConfirmRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	amount, ok := new(big.Int).SetString(req.AmountWei, 10)
-	if !ok {
-		writeErr(w, http.StatusBadRequest, "amount_wei must be a decimal integer")
+	if !ok || amount.Sign() <= 0 {
+		writeErr(w, http.StatusBadRequest, "amount_wei must be a positive decimal integer")
 		return
 	}
-	verifier := settloadapters.NewEVMVerifier(req.RPCURL)
-	confirmationHash, err := verifier.VerifyPayment(r.Context(), req.TxHash, req.ExpectedTo, amount)
+	// Bind to the on-chain settlement before trusting any external evidence.
+	q, err := g.query("settlement", "settlement", req.SettlementID)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "query settlement: "+err.Error())
+		return
+	}
+	record, _ := q["settlement"].(map[string]any)
+	if record == nil {
+		writeErr(w, http.StatusNotFound, "settlement not found")
+		return
+	}
+	if record["status"] != "pending" {
+		writeErr(w, http.StatusBadRequest, "settlement is not pending")
+		return
+	}
+	recordAmountFloat, _ := record["amount"].(float64)
+	recordAmount := big.NewInt(int64(recordAmountFloat))
+	if amount.Cmp(recordAmount) != 0 {
+		writeErr(w, http.StatusBadRequest, "amount_wei does not equal the on-chain settlement amount")
+		return
+	}
+	payeeRef, _ := record["payee_ref"].(string)
+	if !isEVMAddress(payeeRef) {
+		writeErr(w, http.StatusBadRequest, "settlement payee_ref is not an EVM address; cannot confirm via EVM rail")
+		return
+	}
+	if !strings.EqualFold(req.ExpectedTo, payeeRef) {
+		writeErr(w, http.StatusBadRequest, "expected_to does not match the settlement payee_ref")
+		return
+	}
+	txKey := strings.ToLower(req.TxHash)
+	g.mu.Lock()
+	if prev, used := g.consumedEVMHashes[txKey]; used {
+		g.mu.Unlock()
+		writeErr(w, http.StatusBadRequest, "tx_hash already consumed by settlement "+prev)
+		return
+	}
+	g.mu.Unlock()
+
+	verifier := settloadapters.NewEVMVerifier(g.evmRPC)
+	if g.evmChainID != "" {
+		chainID, err := verifier.ChainID(r.Context())
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, "evm chain id: "+err.Error())
+			return
+		}
+		if !strings.EqualFold(chainID, g.evmChainID) {
+			writeErr(w, http.StatusBadGateway, "evm chain id mismatch: "+chainID)
+			return
+		}
+	}
+	confirmationHash, err := verifier.VerifyPaymentExact(r.Context(), req.TxHash, payeeRef, recordAmount, g.evmConfirmations)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -576,7 +656,19 @@ func (g *gateway) handleEVMConfirm(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	g.mu.Lock()
+	g.consumedEVMHashes[txKey] = req.SettlementID
+	g.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"settled": true, "settlement_id": req.SettlementID, "tx_hash": req.TxHash})
+}
+
+// isEVMAddress reports whether s is a 0x-prefixed 40-hex-char address.
+func isEVMAddress(s string) bool {
+	if len(s) != 42 || !strings.HasPrefix(s, "0x") {
+		return false
+	}
+	_, err := hex.DecodeString(s[2:])
+	return err == nil
 }
 
 // handleWebhook verifies a generic provider webhook (HMAC) and relays the
@@ -604,6 +696,13 @@ func (g *gateway) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	record, _ := q["settlement"].(map[string]any)
 	if record == nil {
 		writeErr(w, http.StatusNotFound, "settlement not found")
+		return
+	}
+	// Bind the webhook route's provider to the settlement's provider
+	// (audit F-17iii): one shared HMAC secret must not let provider A's
+	// webhook settle provider B's settlement.
+	if pid := r.PathValue("providerID"); pid != "" && record["provider_id"] != pid {
+		writeErr(w, http.StatusBadRequest, "provider mismatch for settlement")
 		return
 	}
 	if ev.Currency != record["currency"] {

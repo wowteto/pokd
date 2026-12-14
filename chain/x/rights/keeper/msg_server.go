@@ -102,9 +102,24 @@ func (m msgServer) IssueRight(ctx context.Context, msg *types.MsgIssueRight) (*t
 
 func (m msgServer) ActivateRight(ctx context.Context, msg *types.MsgActivateRight) (*types.MsgActivateRightResponse, error) {
 	ctxSDK := sdk.UnwrapSDKContext(ctx)
-	record, _, err := m.loadAction(ctxSDK, msg.Definition, msg.ActionSeq)
+	record, def, err := m.loadAction(ctxSDK, msg.Definition, msg.ActionSeq)
 	if err != nil {
 		return nil, err
+	}
+	// Audit F-08: activation requires the holder's or issuer's controller —
+	// previously any signer could force-activate and consume the sequence.
+	isHolder, err := m.identity.IsController(ctxSDK, record.HolderRef, msg.Signer)
+	if err != nil {
+		return nil, err
+	}
+	if !isHolder {
+		isIssuer, err := m.identity.IsController(ctxSDK, def.Issuer, msg.Signer)
+		if err != nil {
+			return nil, err
+		}
+		if !isIssuer {
+			return nil, errorsmod.Wrap(types.ErrUnauthorized, "only the holder or issuer controller may activate")
+		}
 	}
 	if perlifecycle.State(record.State) != perlifecycle.Issued {
 		return nil, errorsmod.Wrapf(types.ErrInvalidState, "activate from %s", record.State)
@@ -149,7 +164,7 @@ func (m msgServer) ExerciseRight(ctx context.Context, msg *types.MsgExerciseRigh
 			return nil, err
 		}
 		for _, d := range delegations {
-			if d.Status != types.DelegationActive || ctxSDK.BlockHeight() > d.ExpiresAtHeight {
+			if d.Status != types.DelegationActive || ctxSDK.BlockHeight() >= d.ExpiresAtHeight {
 				continue
 			}
 			if controlled, err := m.identity.IsController(ctxSDK, d.DelegateDid, msg.Signer); err == nil && controlled {
@@ -196,6 +211,10 @@ func (m msgServer) ApproveRight(ctx context.Context, msg *types.MsgApproveRight)
 	}
 
 	matched := false
+	// Audit F-17i: one controller address must not count as multiple
+	// approvers. Record at most one approval per signer per rule, and skip
+	// if this signer already approved via another DID in the same rule.
+	recordedRules := map[uint32]bool{}
 	for ruleIndex, rule := range def.Approvals {
 		for _, approver := range rule.Approvers {
 			ok, err := m.identity.IsController(ctxSDK, approver, msg.Signer)
@@ -206,9 +225,38 @@ func (m msgServer) ApproveRight(ctx context.Context, msg *types.MsgApproveRight)
 				continue
 			}
 			matched = true
-			if err := m.recordApproval(ctxSDK, record.RightsId, uint32(ruleIndex), approver); err != nil {
+			ri := uint32(ruleIndex)
+			if recordedRules[ri] {
+				continue
+			}
+			alreadyCounted := false
+			for _, other := range rule.Approvers {
+				if other == approver {
+					continue
+				}
+				otherOK, err := m.identity.IsController(ctxSDK, other, msg.Signer)
+				if err != nil {
+					return nil, err
+				}
+				if !otherOK {
+					continue
+				}
+				has, err := m.hasApproval(ctxSDK, record.RightsId, ri, other)
+				if err != nil {
+					return nil, err
+				}
+				if has {
+					alreadyCounted = true
+					break
+				}
+			}
+			if alreadyCounted {
+				continue
+			}
+			if err := m.recordApproval(ctxSDK, record.RightsId, ri, approver); err != nil {
 				return nil, err
 			}
+			recordedRules[ri] = true
 		}
 	}
 	if !matched {
@@ -317,13 +365,21 @@ func (m msgServer) ComposeRights(ctx context.Context, msg *types.MsgComposeRight
 		if !found {
 			return nil, errorsmod.Wrapf(types.ErrNotFound, "%s", c.RightsId)
 		}
-		ok, err := m.identity.IsController(ctxSDK, right.Issuer, msg.Signer)
+		// Audit F-09a: EVERY component must be authorized — the signer must
+		// control that component's issuer or its current holder. Controlling
+		// one component's issuer no longer legitimizes bundling others.
+		isIssuer, err := m.identity.IsController(ctxSDK, right.Issuer, msg.Signer)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			authorized = true
+		isHolder, err := m.identity.IsController(ctxSDK, right.HolderRef, msg.Signer)
+		if err != nil {
+			return nil, err
 		}
+		if !isIssuer && !isHolder {
+			return nil, errorsmod.Wrapf(types.ErrUnauthorized, "signer does not control issuer or holder of component %s", c.RightsId)
+		}
+		authorized = true
 		comp.Components = append(comp.Components, percomposition.Component{
 			RightsID:       c.RightsId,
 			Profile:        def.Profile,
@@ -333,7 +389,7 @@ func (m msgServer) ComposeRights(ctx context.Context, msg *types.MsgComposeRight
 		})
 	}
 	if !authorized {
-		return nil, errorsmod.Wrap(types.ErrUnauthorized, "signer does not control any component issuer")
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "signer does not control any component issuer or holder")
 	}
 	for _, e := range msg.Edges {
 		comp.Edges = append(comp.Edges, percomposition.Edge{From: e.From, To: e.To, Kind: percomposition.EdgeKind(e.Kind)})
@@ -396,6 +452,11 @@ func (m msgServer) TransferRight(ctx context.Context, msg *types.MsgTransferRigh
 	if def.Transferability == pertypes.NonTransferable {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "right is non-transferable")
 	}
+	// Audit F-09b: the permissions list must also grant transfer (definition
+	// validation enforces consistency; re-checked here defense-in-depth).
+	if !hasPermission(def.Permissions, pertypes.PermissionTransfer) {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "definition does not grant transfer")
+	}
 	ok, err := m.identity.IsController(ctxSDK, record.HolderRef, msg.Signer)
 	if err != nil {
 		return nil, err
@@ -443,6 +504,10 @@ func (m msgServer) DelegateRight(ctx context.Context, msg *types.MsgDelegateRigh
 	}
 	if def.Delegation == pertypes.DelegationNone {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "right does not allow delegation")
+	}
+	// Audit F-09b: delegation also requires the delegate permission.
+	if !hasPermission(def.Permissions, pertypes.PermissionDelegate) {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "definition does not grant delegation")
 	}
 	ok, err := m.identity.IsController(ctxSDK, record.HolderRef, msg.Signer)
 	if err != nil {

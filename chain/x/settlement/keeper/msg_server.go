@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"context"
+	"encoding/hex"
 
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -184,15 +185,27 @@ func (m msgServer) SubmitFailure(ctx context.Context, msg *types.MsgSubmitFailur
 
 func (m msgServer) OpenDispute(ctx context.Context, msg *types.MsgOpenDispute) (*types.MsgOpenDisputeResponse, error) {
 	ctxSDK := sdk.UnwrapSDKContext(ctx)
-	record, _, err := m.load(ctxSDK, msg.SettlementId)
+	record, provider, err := m.load(ctxSDK, msg.SettlementId)
 	if err != nil {
 		return nil, err
 	}
-	if msg.DisputeRefHash == "" {
-		return nil, errorsmod.Wrap(types.ErrInvalid, "dispute_ref_hash is required")
+	// Only the authority or the settlement's provider signer may dispute.
+	// (Audit F-01: previously anyone could dispute any settlement, including
+	// settled ones, with no resolution path — a permanent wedge.)
+	params, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
 	}
-	if record.Status == types.SettlementDisputed {
-		return nil, errorsmod.Wrap(types.ErrState, "already disputed")
+	if msg.Signer != params.Authority && msg.Signer != provider.SignerAddress {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only the authority or the provider signer may dispute")
+	}
+	// Settled payments are final here; disputes may only open from pending,
+	// so a dispute can never retroactively wedge a completed settlement.
+	if record.Status != types.SettlementPending {
+		return nil, errorsmod.Wrapf(types.ErrState, "cannot dispute from %s", record.Status)
+	}
+	if decoded, err := hex.DecodeString(msg.DisputeRefHash); err != nil || len(decoded) != 32 {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "dispute_ref_hash must be 32-byte hex")
 	}
 	record.Status = types.SettlementDisputed
 	record.DisputeRefHash = msg.DisputeRefHash
@@ -211,6 +224,15 @@ func (m msgServer) Reconcile(ctx context.Context, msg *types.MsgReconcile) (*typ
 	record, _, err := m.load(ctxSDK, msg.SettlementId)
 	if err != nil {
 		return nil, err
+	}
+	if record.Status == types.SettlementDisputed {
+		// Dispute-resolution path: the authority returns a disputed (never
+		// settled) settlement to pending so the provider can confirm/fail it.
+		// Audit F-01 addendum — disputes must never be an irreversible wedge.
+		record.Status = types.SettlementPending
+		record.DisputeRefHash = ""
+		record.UpdatedAt = ctxSDK.BlockTime().Unix()
+		return &types.MsgReconcileResponse{}, m.setSettlement(ctxSDK, record)
 	}
 	if record.Status != types.SettlementSettled {
 		return nil, errorsmod.Wrapf(types.ErrState, "only settled payments can be reconciled, got %s", record.Status)

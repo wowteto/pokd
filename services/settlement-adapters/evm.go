@@ -50,6 +50,9 @@ func (v *EVMVerifier) VerifyPayment(ctx context.Context, txHash, expectedTo stri
 	if err != nil {
 		return nil, err
 	}
+	if !strings.EqualFold(tx.Hash, txHash) {
+		return nil, fmt.Errorf("evm: tx hash mismatch %s != %s", tx.Hash, txHash)
+	}
 	if !strings.EqualFold(tx.To, expectedTo) {
 		return nil, fmt.Errorf("evm: tx pays %s, expected %s", tx.To, expectedTo)
 	}
@@ -69,6 +72,72 @@ func (v *EVMVerifier) VerifyPayment(ctx context.Context, txHash, expectedTo stri
 	}
 	if !strings.EqualFold(receipt.To, expectedTo) {
 		return nil, fmt.Errorf("evm: receipt to %s != expected %s", receipt.To, expectedTo)
+	}
+	return ConfirmationHash("evm", txHash, receipt.BlockNumber, amount.String(), expectedTo), nil
+}
+
+func parseHexUint(s string) (*big.Int, bool) {
+	return new(big.Int).SetString(strings.TrimPrefix(s, "0x"), 16)
+}
+
+// ChainID returns the eth_chainId of the configured endpoint (hex string).
+func (v *EVMVerifier) ChainID(ctx context.Context) (string, error) {
+	var id string
+	if err := v.rpc(ctx, "eth_chainId", []any{}, &id); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// VerifyPaymentExact is the strict variant used for settlement binding
+// (audit F-02): the returned tx must be the requested hash, pay exactly
+// exactAmountWei to expectedTo, have a successful receipt, and be buried at
+// least minConfirmations blocks deep.
+func (v *EVMVerifier) VerifyPaymentExact(ctx context.Context, txHash, expectedTo string, exactAmountWei *big.Int, minConfirmations int64) ([]byte, error) {
+	tx, err := v.getTransaction(ctx, txHash)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(tx.Hash, txHash) {
+		return nil, fmt.Errorf("evm: tx hash mismatch %s != %s", tx.Hash, txHash)
+	}
+	if !strings.EqualFold(tx.To, expectedTo) {
+		return nil, fmt.Errorf("evm: tx pays %s, expected %s", tx.To, expectedTo)
+	}
+	amount, ok := parseHexUint(tx.Value)
+	if !ok {
+		return nil, fmt.Errorf("evm: invalid tx value %q", tx.Value)
+	}
+	if amount.Cmp(exactAmountWei) != 0 {
+		return nil, fmt.Errorf("evm: tx value %s != exact required %s", amount, exactAmountWei)
+	}
+	receipt, err := v.getReceipt(ctx, txHash)
+	if err != nil {
+		return nil, err
+	}
+	if receipt.Status != "0x1" {
+		return nil, fmt.Errorf("evm: tx reverted (status %s)", receipt.Status)
+	}
+	if !strings.EqualFold(receipt.To, expectedTo) {
+		return nil, fmt.Errorf("evm: receipt to %s != expected %s", receipt.To, expectedTo)
+	}
+	blockNum, ok := parseHexUint(receipt.BlockNumber)
+	if !ok {
+		return nil, fmt.Errorf("evm: invalid receipt block %q", receipt.BlockNumber)
+	}
+	if minConfirmations > 0 {
+		var tipStr string
+		if err := v.rpc(ctx, "eth_blockNumber", []any{}, &tipStr); err != nil {
+			return nil, err
+		}
+		tip, ok := parseHexUint(tipStr)
+		if !ok {
+			return nil, fmt.Errorf("evm: invalid block number %q", tipStr)
+		}
+		confirmations := new(big.Int).Sub(tip, blockNum)
+		if confirmations.Cmp(big.NewInt(minConfirmations-1)) < 0 {
+			return nil, fmt.Errorf("evm: only %s confirmations, need %d", confirmations, minConfirmations)
+		}
 	}
 	return ConfirmationHash("evm", txHash, receipt.BlockNumber, amount.String(), expectedTo), nil
 }

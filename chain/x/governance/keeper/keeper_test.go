@@ -50,6 +50,14 @@ func (m *mockAuthority) GetParams(_ sdk.Context) (*authoritytypes.Params, error)
 	return &authoritytypes.Params{MaxPowerBps: 3000, Authority: m.authority}, nil
 }
 
+// GetValidator reports a fixed power for the emergency decrease-only check.
+func (m *mockAuthority) GetValidator(_ sdk.Context, operatorID string) (*authoritytypes.ValidatorRecord, bool, error) {
+	if operatorID == "did:pokd:badop" {
+		return &authoritytypes.ValidatorRecord{OperatorId: operatorID, Power: 100}, true, nil
+	}
+	return nil, false, nil
+}
+
 func (m *mockAuthority) AddValidator(_ sdk.Context, msg *authoritytypes.MsgAddValidator) error {
 	if msg.Authority != m.authority {
 		return authoritytypes.ErrUnauthorized

@@ -77,6 +77,33 @@ until a genuinely independent auditor examines the code.
 5. `govulncheck`: one unfixable upstream advisory (GO-2026-5932, tracked in
    GOVULNCHECK_REPORT.md) — CI fails on any additional advisory.
 
+## Addendum — independent reviewer-agent session (same day)
+
+A separate read-only reviewer-agent session audited the same tree and
+returned verdict **BLOCK** with findings F-01…F-17. All Critical/High items
+and the Medium items below were fixed in code and re-tested (full chain test
+suite + gosec 0 findings):
+
+| ID | Disposition |
+| --- | --- |
+| F-01 settlement dispute (no signer/state check) | **Fixed:** signer must be authority or provider signer; only from `pending` (settled is final); dispute ref must be 32-byte hex; authority `Reconcile` now also resolves disputed→pending so disputes are never an irreversible wedge. |
+| F-02 EVM confirm forgery/SSRF | **Fixed:** endpoint disabled unless operator pins `-evm-rpc`; client `rpc_url` ignored; settlement loaded on-chain first (status pending, exact amount equality, payee_ref must be an EVM address and match); chain-ID pin; exact-amount + receipt + confirmation-depth verification in the adapter (`VerifyPaymentExact`); tx-hash binding check; gateway-side consumed-txHash registry (in-memory — restart limitation noted). |
+| F-03 gateway unauthenticated signing oracle | **Fixed:** refuses to start on non-loopback without a token (fail-closed); closed-loop script now binds loopback; `--from` now honours `-account`. Residual: token is a single shared secret; per-client tokens/rate limiting remain future work. |
+| F-04 verification dispute griefing | **Fixed:** opener must be authority or an assigned verifier's owner; only from `open` tasks; `ResolveDispute(valid)` requires a leading attestation result. |
+| F-05 agent registration squatting | **Fixed:** signer must control the AgentDid (principal consent remains enforced at delegation creation). Agent update/revoke msgs remain future proto work. |
+| F-06 solo emergency power | **Mitigated:** emergency actions are suspension-only — add-validator and key-rotation are forbidden via emergency path; power updates must strictly decrease. Documented as 1-of-n break-glass trust with oversight ratification. |
+| F-07 self-attested/replayable proofs | **Fixed:** pomv/verification proofs require task_id + 32-byte verifier pubkey and a real PoMV record bound to the claimant DID (economics keeper now wired to x/verification); proofs are single-use across service tasks and orders (consumed-proof index). |
+| F-08 unauthenticated activation | **Fixed:** holder or issuer controller required. |
+| F-09 rights semantics | **Fixed (a)(b):** composition requires per-component issuer-or-holder control for **every** component; transfer/delegate require the corresponding permission, and PER definition validation now enforces permission↔policy consistency. **(c) remains:** issuer-approved transfer still needs holder+issuer same-signer (two-signature design is future proto work) — documented liveness limitation. |
+| F-10 agent delegation containment | **Fixed:** cascade revocation to descendants; ancestor-chain check in `loadActiveDelegation`; monotonic tightening incl. MaxOpsPerEpoch and ApprovalThreshold; parent↔child principal match; duplicate `ActionId` rejected (audit integrity). |
+| F-11 sponsorship allowances | **Fixed:** outstanding allowances tracked per (sponsor, grantee) and capped against budget−spent−outstanding; usage recording idempotent per tx_hash; duplicate expiry check removed. Residual: allowance time-expiry vs sponsor height-expiry are different clocks (bounded by the outstanding cap); usage-tx index is KV state not carried in genesis export. |
+| F-12 governance tally/EndBlock | **Fixed:** eligible-voter snapshot frozen at proposal creation (quorum denominator + vote counting use the snapshot; genesis proposals without snapshot fall back to current roster); EndBlock processes only an active-proposal index (Voting/EmergencyActive), never finalized history. |
+| F-13 cross-module bindings | **Fixed:** reward↔settlement amount+currency equality at link; order budget holder + currency checks; project↔node↔operator ownership check; settlement single-use across revenues. |
+| F-14 integer overflow | **Fixed:** overflow-safe comparisons in sponsorship usage, agent epoch spend, goodness balance; stepwise distributable computation and overflow-safe BPS shares in nodecapital revenue. |
+| F-15 verifier DID squatting | **Fixed:** msg-path DID format validation mirrors genesis (incl. 128-char cap). Allocation-governance residual noted. |
+| F-16 zero-fee spam | **Partially fixed:** length caps (≤128) on permissionless-creator IDs (verifier DID, agent/principal DIDs, delegation ID, sponsor/app IDs). `MinGasPrices=0upokd` remains a documented pre-mainnet gate — changing it breaks the zero-fee devnet design. |
+| F-17 misc | **Fixed:** distinct-controller approval counting in rights approvals; webhook route binds providerID to the settlement's provider and is token-exempt (HMAC-authenticated); gateway `--from` honours `-account`; delegation expiry is exclusive (`>=`) in rights + agent; holder query results capped at 1000 (proto has no pagination fields). Remaining hardening noted: unauthenticated home-node GETs (loopback default), movclient published seed key (devnet-only, warned), unbounded list queries in other modules. |
+
 ## Reproduction
 
 ```powershell

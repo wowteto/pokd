@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"context"
+	"encoding/hex"
 	"time"
 
 	errorsmod "cosmossdk.io/errors"
@@ -27,8 +28,8 @@ func (m msgServer) RegisterSponsor(ctx context.Context, msg *types.MsgRegisterSp
 	if msg.Signer != msg.AccountAddress {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "signer must be the sponsor account")
 	}
-	if msg.SponsorId == "" || msg.AppId == "" {
-		return nil, errorsmod.Wrap(types.ErrInvalid, "sponsor_id and app_id are required")
+	if msg.SponsorId == "" || len(msg.SponsorId) > 128 || msg.AppId == "" || len(msg.AppId) > 128 {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "sponsor_id and app_id are required (≤128 chars)")
 	}
 	if msg.BudgetUpokd <= 0 || msg.QuotaPerEpoch <= 0 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "budget and quota must be positive")
@@ -75,14 +76,27 @@ func (m msgServer) GrantSponsorship(ctx context.Context, msg *types.MsgGrantSpon
 	if msg.AppId != sponsor.AppId {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "app_id does not match sponsor")
 	}
-	if ctxSDK.BlockHeight() > sponsor.ExpiresHeight || ctxSDK.BlockHeight() > sponsor.ExpiresHeight {
+	if ctxSDK.BlockHeight() > sponsor.ExpiresHeight {
 		return nil, errorsmod.Wrap(types.ErrExpired, "sponsor expired")
 	}
 	if msg.SpendLimitUpokd <= 0 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "spend limit must be positive")
 	}
-	remaining := sponsor.BudgetUpokd - sponsor.SpentTotalUpokd
-	if msg.SpendLimitUpokd > remaining {
+	// Audit F-11: outstanding (not-yet-consumed) allowances count against the
+	// budget. Previously the sponsor could grant the full remaining budget
+	// repeatedly to many grantees because SpentTotal only moves via
+	// RecordUsage. available = budget − spent − (outstanding − this
+	// grantee's existing allowance, which a re-grant replaces).
+	outstanding, err := m.totalOutstanding(ctxSDK, sponsor.SponsorId)
+	if err != nil {
+		return nil, err
+	}
+	existingForGrantee, err := m.grantOutstanding(ctxSDK, sponsor.SponsorId, msg.GranteeAddress)
+	if err != nil {
+		return nil, err
+	}
+	available := sponsor.BudgetUpokd - sponsor.SpentTotalUpokd - (outstanding - existingForGrantee)
+	if msg.SpendLimitUpokd > available {
 		return nil, errorsmod.Wrap(types.ErrBudget, "spend limit exceeds remaining budget")
 	}
 	grantee, err := sdk.AccAddressFromBech32(msg.GranteeAddress)
@@ -103,6 +117,9 @@ func (m msgServer) GrantSponsorship(ctx context.Context, msg *types.MsgGrantSpon
 	}
 	if err := m.feegrant.GrantAllowance(ctx, granter, grantee, allowance); err != nil {
 		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	if err := m.setGrantOutstanding(ctxSDK, sponsor.SponsorId, msg.GranteeAddress, msg.SpendLimitUpokd); err != nil {
+		return nil, err
 	}
 	sponsor.Grantees = appendUnique(sponsor.Grantees, msg.GranteeAddress)
 	if err := m.setSponsor(ctxSDK, sponsor); err != nil {
@@ -138,16 +155,27 @@ func (m msgServer) RecordUsage(ctx context.Context, msg *types.MsgRecordUsage) (
 	if msg.AmountUpokd <= 0 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "amount must be positive")
 	}
+	// Audit F-11: usage recording is idempotent per tx_hash — the same usage
+	// event cannot be recorded twice to inflate SpentTotal.
+	if decoded, err := hex.DecodeString(msg.TxHash); err != nil || len(decoded) != 32 {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "tx_hash must be 32-byte hex")
+	}
+	if bz, err := m.storeService.OpenKVStore(ctxSDK).Get(types.UsageTxKey(sponsor.SponsorId, msg.TxHash)); err != nil {
+		return nil, err
+	} else if bz != nil {
+		return nil, errorsmod.Wrap(types.ErrDuplicate, "usage already recorded for tx_hash")
+	}
 
 	epoch := m.Epoch(ctxSDK)
 	if sponsor.Epoch != epoch {
 		sponsor.Epoch = epoch
 		sponsor.SpentEpochUpokd = 0
 	}
-	if sponsor.SpentEpochUpokd+msg.AmountUpokd > sponsor.QuotaPerEpoch {
+	// Overflow-safe comparisons (audit F-14): never form Spent+Amount raw.
+	if sponsor.SpentEpochUpokd > sponsor.QuotaPerEpoch || msg.AmountUpokd > sponsor.QuotaPerEpoch-sponsor.SpentEpochUpokd {
 		return nil, errorsmod.Wrap(types.ErrQuota, "epoch quota exceeded")
 	}
-	if sponsor.SpentTotalUpokd+msg.AmountUpokd > sponsor.BudgetUpokd {
+	if sponsor.SpentTotalUpokd > sponsor.BudgetUpokd || msg.AmountUpokd > sponsor.BudgetUpokd-sponsor.SpentTotalUpokd {
 		return nil, errorsmod.Wrap(types.ErrBudget, "budget exceeded")
 	}
 	sponsor.SpentTotalUpokd += msg.AmountUpokd
@@ -163,6 +191,9 @@ func (m msgServer) RecordUsage(ctx context.Context, msg *types.MsgRecordUsage) (
 	usage.SpentUpokd += msg.AmountUpokd
 	usage.TxCount++
 	if err := m.setUsage(ctxSDK, usage); err != nil {
+		return nil, err
+	}
+	if err := m.storeService.OpenKVStore(ctxSDK).Set(types.UsageTxKey(sponsor.SponsorId, msg.TxHash), []byte{1}); err != nil {
 		return nil, err
 	}
 	return &types.MsgRecordUsageResponse{}, nil
@@ -202,6 +233,9 @@ func (m msgServer) RevokeSponsor(ctx context.Context, msg *types.MsgRevokeSponso
 		}
 		// Best-effort: allowance may already be consumed or expired.
 		_ = m.feegrant.RevokeAllowance(ctx, granter, grantee)
+		// Clear the outstanding tracker so the budget accounting matches the
+		// revoked allowances (audit F-11).
+		_ = m.setGrantOutstanding(ctxSDK, sponsor.SponsorId, granteeStr, 0)
 	}
 	emit(ctxSDK, "sponsorship_revoked", sdk.NewAttribute("sponsor_id", sponsor.SponsorId))
 	return &types.MsgRevokeSponsorResponse{}, nil

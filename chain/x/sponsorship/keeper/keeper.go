@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"context"
+	"encoding/binary"
 
 	"cosmossdk.io/core/store"
 	"github.com/cosmos/cosmos-sdk/codec"
@@ -106,6 +107,44 @@ func (k Keeper) setUsage(ctx sdk.Context, u *types.UsageRecord) error {
 		return err
 	}
 	return k.storeService.OpenKVStore(ctx).Set(types.UsageKey(u.SponsorId, u.Epoch), bz)
+}
+
+// grantOutstanding returns the outstanding feegrant limit tracked for
+// (sponsor, grantee) — zero if none (audit F-11).
+func (k Keeper) grantOutstanding(ctx sdk.Context, sponsorID, grantee string) (int64, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.GrantKey(sponsorID, grantee))
+	if err != nil || bz == nil {
+		return 0, err
+	}
+	if len(bz) != 8 {
+		return 0, nil
+	}
+	return int64(binary.BigEndian.Uint64(bz)), nil // #nosec G115 -- values written by setGrantOutstanding from validated non-negative spend limits
+}
+
+func (k Keeper) setGrantOutstanding(ctx sdk.Context, sponsorID, grantee string, amount int64) error {
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], uint64(amount)) // #nosec G115 -- amount is a validated non-negative spend limit (bit-pattern encoding)
+	return k.storeService.OpenKVStore(ctx).Set(types.GrantKey(sponsorID, grantee), b[:])
+}
+
+// totalOutstanding sums all outstanding limits for a sponsor (audit F-11).
+func (k Keeper) totalOutstanding(ctx sdk.Context, sponsorID string) (int64, error) {
+	st := k.storeService.OpenKVStore(ctx)
+	prefix := types.GrantsBySponsorPrefix(sponsorID)
+	it, err := st.Iterator(prefix, types.PrefixEndBytes(prefix))
+	if err != nil {
+		return 0, err
+	}
+	defer it.Close()
+	var total int64
+	for ; it.Valid(); it.Next() {
+		bz := it.Value()
+		if len(bz) == 8 {
+			total += int64(binary.BigEndian.Uint64(bz)) // #nosec G115 -- see grantOutstanding
+		}
+	}
+	return total, nil
 }
 
 // InitGenesis writes the sponsorship state.

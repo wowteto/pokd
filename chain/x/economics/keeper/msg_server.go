@@ -1,10 +1,12 @@
 package keeper
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"math"
 
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -94,6 +96,9 @@ func (m msgServer) AwardGoodnessPoints(ctx context.Context, msg *types.MsgAwardG
 		return nil, err
 	}
 	record.Did = msg.Did
+	if record.Balance > math.MaxInt64-msg.Amount {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "goodness balance overflow")
+	}
 	record.Balance += msg.Amount
 	record.UpdatedAt = ctxSDK.BlockTime().Unix()
 	record.ReasonHash = msg.ReasonHash
@@ -120,6 +125,38 @@ func (m msgServer) SubmitContributionProof(ctx context.Context, msg *types.MsgSu
 	case "pomv", "verification", "manual":
 	default:
 		return nil, errorsmod.Wrap(types.ErrInvalid, "kind must be pomv, verification or manual")
+	}
+	if msg.Kind != "manual" {
+		// Audit F-07: pomv/verification proofs must bind to a real on-chain
+		// PoMV record for (task, verifier) whose verifier DID is the claimant.
+		// Previously any self-attested hash minted unlimited proofs.
+		if msg.TaskId == "" || len(msg.VerifierPubkey) != 32 {
+			return nil, errorsmod.Wrap(types.ErrInvalid, "pomv proofs require task_id and 32-byte verifier_pubkey")
+		}
+		if m.verification == nil {
+			return nil, errorsmod.Wrap(types.ErrInvalid, "verification keeper unavailable")
+		}
+		pomvs, err := m.verification.GetPomv(ctxSDK, msg.TaskId)
+		if err != nil {
+			return nil, err
+		}
+		matched := false
+		for _, p := range pomvs {
+			if bytes.Equal(p.VerifierPubkey, msg.VerifierPubkey) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return nil, errorsmod.Wrap(types.ErrNotFound, "no PoMV record for task and verifier pubkey")
+		}
+		verifier, found, err := m.verification.GetVerifierByPubkey(ctxSDK, msg.VerifierPubkey)
+		if err != nil {
+			return nil, err
+		}
+		if !found || verifier.Did != msg.Did {
+			return nil, errorsmod.Wrap(types.ErrUnauthorized, "verifier DID does not match claimant DID")
+		}
 	}
 	proofID := deriveID("pokd/economics/proof/v1", msg.Did, msg.Kind, msg.EvidenceHash, msg.TaskId, msg.Epoch)
 	proof := &types.ContributionProofRecord{
@@ -224,6 +261,15 @@ func (m msgServer) CompleteServiceTask(ctx context.Context, msg *types.MsgComple
 	}
 	if !found || proof.Did != task.ContributorDid {
 		return nil, errorsmod.Wrap(types.ErrNotFound, "contribution proof not found for contributor")
+	}
+	// Audit F-07: proofs are single-use — one proof completes one task.
+	if consumedBy, used, err := m.proofConsumedBy(ctxSDK, msg.ProofId); err != nil {
+		return nil, err
+	} else if used {
+		return nil, errorsmod.Wrapf(types.ErrDuplicate, "proof already consumed by task %s", consumedBy)
+	}
+	if err := m.markProofConsumed(ctxSDK, msg.ProofId, msg.TaskId); err != nil {
+		return nil, err
 	}
 	task.ProofId = msg.ProofId
 	task.State = types.TaskCompleted
@@ -360,6 +406,11 @@ func (m msgServer) LinkRewardSettlement(ctx context.Context, msg *types.MsgLinkR
 	}
 	if settlement.RewardId != reward.RewardId {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement does not reference this reward")
+	}
+	// Audit F-13a: bind amount and currency — a nominal 1-unit settlement
+	// referencing the reward must not be linkable to a large reward.
+	if settlement.Amount != reward.Amount || settlement.Currency != reward.Currency {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement amount/currency do not match reward")
 	}
 	reward.SettlementId = msg.SettlementId
 	return &types.MsgLinkRewardSettlementResponse{}, m.setReward(ctxSDK, reward)

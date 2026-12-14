@@ -162,6 +162,10 @@ func (m msgServer) SubmitProposal(ctx context.Context, msg *types.MsgSubmitPropo
 	if err := m.setProposal(ctxSDK, record); err != nil {
 		return nil, err
 	}
+	// Audit F-12: freeze the eligible voter set at creation.
+	if err := m.snapshotEligible(ctxSDK, record.ProposalId, record.BodyId); err != nil {
+		return nil, err
+	}
 	emit(ctxSDK, "proposal_submitted",
 		sdk.NewAttribute("proposal_id", record.ProposalId),
 		sdk.NewAttribute("body_id", record.BodyId),
@@ -196,6 +200,12 @@ func (m msgServer) Vote(ctx context.Context, msg *types.MsgVote) (*types.MsgVote
 	}
 	if !found {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "signer is not a body member")
+	}
+	// Audit F-12: only snapshot-eligible members may vote on this proposal.
+	if eligible, ok, err := m.eligibleSet(ctxSDK, proposal.ProposalId); err != nil {
+		return nil, err
+	} else if ok && !eligible[member.Did] {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "signer is not in the proposal's eligible voter snapshot")
 	}
 	if _, found, err := m.getVote(ctxSDK, proposal.ProposalId, member.Did); err != nil {
 		return nil, err
@@ -257,6 +267,31 @@ func (m msgServer) EmergencySuspend(ctx context.Context, msg *types.MsgEmergency
 	}
 	if !types.ValidActionType(msg.ActionType) || msg.ActionType == types.ActionNone {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "emergency requires an executable action")
+	}
+	// Audit F-06: emergency powers are break-glass *suspension* only. A single
+	// security member (1-of-n trust, handled by oversight ratification) may
+	// remove a validator or reduce its power, but may never add a validator
+	// or rotate a consensus key — those require full governance. This bounds
+	// the blast radius of one compromised security-member key: it can halt a
+	// validator (liveness), but cannot seize consensus with its own key.
+	switch msg.ActionType {
+	case types.ActionAuthorityAddValidator, types.ActionAuthorityRotateKey:
+		return nil, errorsmod.Wrap(types.ErrInvalid, "emergency powers cannot add validators or rotate consensus keys; use full governance")
+	case types.ActionAuthorityUpdatePower:
+		var payload ActionPayload
+		if err := json.Unmarshal(msg.ActionPayload, &payload); err != nil {
+			return nil, errorsmod.Wrap(types.ErrInvalid, "invalid action payload: "+err.Error())
+		}
+		current, found, err := m.authority.GetValidator(ctxSDK, payload.OperatorID)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, errorsmod.Wrapf(types.ErrNotFound, "operator %s", payload.OperatorID)
+		}
+		if payload.Power <= 0 || payload.Power >= current.Power {
+			return nil, errorsmod.Wrap(types.ErrInvalid, "emergency power update must strictly decrease validator power")
+		}
 	}
 	if len(msg.ReasonHash) != 32 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "reason hash must be 32 bytes")
@@ -327,7 +362,9 @@ func (m msgServer) RatifyEmergency(ctx context.Context, msg *types.MsgRatifyEmer
 // EndBlock tallies finished votes and expires stale emergencies.
 func (m msgServer) EndBlock(ctx context.Context) error {
 	ctxSDK := sdk.UnwrapSDKContext(ctx)
-	proposals, err := m.GetAllProposals(ctxSDK)
+	// Audit F-12: only open proposals are indexed; finalized history is
+	// never rescanned.
+	proposals, err := m.GetActiveProposals(ctxSDK)
 	if err != nil {
 		return err
 	}
@@ -402,8 +439,18 @@ func (m msgServer) refreshTally(ctx sdk.Context, proposal *types.ProposalRecord)
 	if err != nil {
 		return nil, err
 	}
+	// Audit F-12: count only snapshot-eligible voters (when a snapshot
+	// exists); votes by since-removed members still count if they were
+	// eligible at creation — the roster is frozen per proposal.
+	eligible, hasSnapshot, err := m.eligibleSet(ctx, proposal.ProposalId)
+	if err != nil {
+		return nil, err
+	}
 	proposal.YesCount, proposal.NoCount, proposal.AbstainCount = 0, 0, 0
 	for _, v := range votes {
+		if hasSnapshot && !eligible[v.MemberDid] {
+			continue
+		}
 		switch v.Vote {
 		case types.VoteYes:
 			proposal.YesCount++
@@ -424,11 +471,20 @@ func (m msgServer) passed(ctx sdk.Context, proposal *types.ProposalRecord) (bool
 	if !found {
 		return false, nil
 	}
-	members, err := m.GetActiveMembers(ctx, proposal.BodyId)
-	if err != nil {
+	// Audit F-12: quorum denominator is the snapshot roster size when a
+	// snapshot exists, not today's roster.
+	var total uint64
+	if eligible, ok, err := m.eligibleSet(ctx, proposal.ProposalId); err != nil {
 		return false, err
+	} else if ok {
+		total = uint64(len(eligible))
+	} else {
+		members, err := m.GetActiveMembers(ctx, proposal.BodyId)
+		if err != nil {
+			return false, err
+		}
+		total = uint64(len(members))
 	}
-	total := uint64(len(members))
 	if total == 0 {
 		return false, nil
 	}

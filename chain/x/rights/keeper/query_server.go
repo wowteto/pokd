@@ -58,6 +58,12 @@ func (q queryServer) RightsByHolder(ctx context.Context, req *types.QueryRightsB
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	// Audit F-17vii: bound response size. The query proto has no pagination
+	// fields; cap at 1000 entries (documented truncation) instead of
+	// returning an unbounded result set.
+	if len(rights) > 1000 {
+		rights = rights[:1000]
+	}
 	return &types.QueryRightsByHolderResponse{Rights: rights}, nil
 }
 

@@ -70,6 +70,12 @@ var (
 	ProposalKeyPref  = []byte{0x04}
 	VoteKeyPref      = []byte{0x05}
 	VoteByPropPref   = []byte{0x06}
+	// EligibleKeyPref snapshots a proposal's eligible voter set at creation
+	// (audit F-12): later roster changes must not swing quorum retroactively.
+	EligibleKeyPref = []byte{0x07}
+	// ActiveProposalKeyPref indexes proposals EndBlock must process
+	// (Voting/EmergencyActive), so EndBlock never scans finalized history.
+	ActiveProposalKeyPref = []byte{0x08}
 )
 
 // BodyKey returns the store key for a body.
@@ -96,6 +102,21 @@ func VoteKey(proposalID, did string) []byte {
 // VoteByProposalPrefix returns the vote prefix for a proposal.
 func VoteByProposalPrefix(proposalID string) []byte {
 	return keyWithField(VoteKeyPref, proposalID)
+}
+
+// EligibleKey returns the snapshot key for (proposal, member DID).
+func EligibleKey(proposalID, did string) []byte {
+	return keyWithField(keyWithField(EligibleKeyPref, proposalID), did)
+}
+
+// EligibleByProposalPrefix returns the snapshot prefix for a proposal.
+func EligibleByProposalPrefix(proposalID string) []byte {
+	return keyWithField(EligibleKeyPref, proposalID)
+}
+
+// ActiveProposalKey returns the EndBlock index key for a proposal.
+func ActiveProposalKey(proposalID string) []byte {
+	return keyWithField(ActiveProposalKeyPref, proposalID)
 }
 
 func keyWithField(prefix []byte, field string) []byte {

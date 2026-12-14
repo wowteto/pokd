@@ -88,6 +88,21 @@ func (m msgServer) PublishProject(ctx context.Context, msg *types.MsgPublishProj
 	if err := m.requireController(ctxSDK, msg.OperatorDid, msg.Signer); err != nil {
 		return nil, err
 	}
+	// Audit F-13c: a named node must exist and belong to the operator, so a
+	// fake project cannot borrow a victim node's identity for the
+	// legal-review backer-share gate.
+	if msg.NodeId != "" {
+		node, found, err := m.GetNode(ctxSDK, msg.NodeId)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, errorsmod.Wrapf(types.ErrNotFound, "node %s", msg.NodeId)
+		}
+		if node.OperatorDid != msg.OperatorDid {
+			return nil, errorsmod.Wrap(types.ErrUnauthorized, "node does not belong to operator")
+		}
+	}
 	record := &types.ProjectRecord{
 		ProjectId:           msg.ProjectId,
 		OperatorDid:         msg.OperatorDid,
@@ -229,6 +244,14 @@ func (m msgServer) CreateOrder(ctx context.Context, msg *types.MsgCreateOrder) (
 	if budget.ExpiresAtUnix > 0 && ctxSDK.BlockTime().Unix() > budget.ExpiresAtUnix {
 		return nil, errorsmod.Wrap(types.ErrBudget, "budget expired")
 	}
+	// Audit F-13b: only the budget's holder (the customer) may order against
+	// it, and the order currency must match the budget currency.
+	if budget.HolderDid != msg.CustomerDid {
+		return nil, errorsmod.Wrap(types.ErrBudget, "budget does not belong to customer")
+	}
+	if msg.Currency != budget.Currency {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "order currency must match budget currency")
+	}
 	if msg.Amount <= 0 || msg.Amount > budget.TotalAmount-budget.SpentAmount {
 		return nil, errorsmod.Wrap(types.ErrBudget, "order amount exceeds remaining budget")
 	}
@@ -302,6 +325,15 @@ func (m msgServer) CompleteOrder(ctx context.Context, msg *types.MsgCompleteOrde
 	if !found || proof.Did != node.OperatorDid {
 		return nil, errorsmod.Wrap(types.ErrProof, "contribution proof not found for operator")
 	}
+	// Audit F-07: proofs are single-use across service tasks and orders.
+	if consumedBy, used, err := m.economics.IsProofConsumed(ctxSDK, msg.ProofId); err != nil {
+		return nil, err
+	} else if used {
+		return nil, errorsmod.Wrapf(types.ErrProof, "proof already consumed by %s", consumedBy)
+	}
+	if err := m.economics.ConsumeProof(ctxSDK, msg.ProofId, msg.OrderId); err != nil {
+		return nil, err
+	}
 	order.ProofId = msg.ProofId
 	order.State = types.OrderCompleted
 	order.UpdatedAt = ctxSDK.BlockTime().Unix()
@@ -374,9 +406,20 @@ func (m msgServer) RecordRevenue(ctx context.Context, msg *types.MsgRecordRevenu
 		return nil, errorsmod.Wrapf(types.ErrDuplicate, "%s", msg.RevenueId)
 	}
 
-	distributable := msg.GrossAmount - msg.OperatingCost - msg.TaxAmount - msg.Reserve
-	if distributable < 0 {
-		distributable = 0
+	// Overflow-safe stepwise deduction (audit F-14): every component was
+	// validated non-negative above; clamp at zero after each step so no
+	// intermediate can underflow/wrap.
+	distributable := msg.GrossAmount
+	for _, cost := range []int64{msg.OperatingCost, msg.TaxAmount, msg.Reserve} {
+		distributable -= cost
+		if distributable < 0 {
+			distributable = 0
+		}
+	}
+	// Overflow-safe BPS shares: (d/10000)*bps + (d%10000)*bps/10000.
+	shareOf := func(bps uint32) int64 {
+		b := int64(bps)
+		return (distributable/10000)*b + (distributable%10000)*b/10000
 	}
 	record := &types.RevenueRecord{
 		RevenueId:           msg.RevenueId,
@@ -387,9 +430,9 @@ func (m msgServer) RecordRevenue(ctx context.Context, msg *types.MsgRecordRevenu
 		Reserve:             msg.Reserve,
 		TaxAmount:           msg.TaxAmount,
 		DistributableProfit: distributable,
-		OperatorShare:       distributable * int64(msg.OperatorBps) / 10000,
+		OperatorShare:       shareOf(msg.OperatorBps),
 		OperatorBps:         msg.OperatorBps,
-		BackerShare:         distributable * int64(msg.BackerBps) / 10000,
+		BackerShare:         shareOf(msg.BackerBps),
 		BackerBps:           msg.BackerBps,
 		Currency:            order.Currency,
 		State:               types.RevenueRecorded,
@@ -436,6 +479,15 @@ func (m msgServer) LinkRevenueSettlement(ctx context.Context, msg *types.MsgLink
 	}
 	if settlement.Amount != revenue.GrossAmount || settlement.Currency != revenue.Currency {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement amount/currency mismatch")
+	}
+	// Audit F-13d: a settlement may be linked to at most one revenue.
+	if usedBy, used, err := m.settlementUsedBy(ctxSDK, msg.SettlementId); err != nil {
+		return nil, err
+	} else if used && usedBy != msg.RevenueId {
+		return nil, errorsmod.Wrapf(types.ErrInvalid, "settlement already linked to revenue %s", usedBy)
+	}
+	if err := m.markSettlementUsed(ctxSDK, msg.SettlementId, msg.RevenueId); err != nil {
+		return nil, err
 	}
 	revenue.SettlementId = msg.SettlementId
 	return &types.MsgLinkRevenueSettlementResponse{}, m.setRevenue(ctxSDK, revenue)

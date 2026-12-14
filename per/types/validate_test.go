@@ -16,7 +16,7 @@ func validDefinition() *types.RightsDefinition {
 		Holder:          types.HolderRef{Kind: types.HolderDID, Value: "did:pokd:holder1"},
 		Category:        types.CategoryContribution,
 		Profile:         types.ProfileCore,
-		Permissions:     []types.Permission{types.PermissionView, types.PermissionExercise},
+		Permissions:     []types.Permission{types.PermissionView, types.PermissionExercise, types.PermissionTransfer, types.PermissionDelegate},
 		EffectiveFrom:   1700000000,
 		Transferability: types.NonTransferable,
 		Delegation:      types.DelegationNone,

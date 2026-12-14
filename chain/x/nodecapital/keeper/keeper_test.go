@@ -39,8 +39,9 @@ func (m *mockIdentity) IsController(_ sdk.Context, did, addr string) (bool, erro
 }
 
 type mockEconomics struct {
-	budgets map[string]*economicstypes.BudgetRecord
-	proofs  map[string]*economicstypes.ContributionProofRecord
+	budgets  map[string]*economicstypes.BudgetRecord
+	proofs   map[string]*economicstypes.ContributionProofRecord
+	consumed map[string]string
 }
 
 func (m *mockEconomics) GetBudget(_ sdk.Context, id string) (*economicstypes.BudgetRecord, bool, error) {
@@ -51,6 +52,19 @@ func (m *mockEconomics) GetBudget(_ sdk.Context, id string) (*economicstypes.Bud
 func (m *mockEconomics) GetProof(_ sdk.Context, id string) (*economicstypes.ContributionProofRecord, bool, error) {
 	p, ok := m.proofs[id]
 	return p, ok, nil
+}
+
+func (m *mockEconomics) IsProofConsumed(_ sdk.Context, proofID string) (string, bool, error) {
+	c, ok := m.consumed[proofID]
+	return c, ok, nil
+}
+
+func (m *mockEconomics) ConsumeProof(_ sdk.Context, proofID, consumerID string) error {
+	if m.consumed == nil {
+		m.consumed = map[string]string{}
+	}
+	m.consumed[proofID] = consumerID
+	return nil
 }
 
 type mockSettlement struct {

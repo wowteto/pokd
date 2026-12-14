@@ -20,6 +20,8 @@ type IdentityKeeper interface {
 type EconomicsKeeper interface {
 	GetBudget(ctx sdk.Context, id string) (*economicstypes.BudgetRecord, bool, error)
 	GetProof(ctx sdk.Context, id string) (*economicstypes.ContributionProofRecord, bool, error)
+	IsProofConsumed(ctx sdk.Context, proofID string) (string, bool, error)
+	ConsumeProof(ctx sdk.Context, proofID, consumerID string) error
 }
 
 // SettlementKeeper is the subset of x/settlement used here.
@@ -183,6 +185,20 @@ func (k Keeper) GetRevenue(ctx sdk.Context, id string) (*types.RevenueRecord, bo
 
 func (k Keeper) setRevenue(ctx sdk.Context, r *types.RevenueRecord) error {
 	return k.put(ctx, types.RevenueKey(r.RevenueId), r)
+}
+
+// settlementUsedBy returns the revenue id a settlement was linked to
+// (audit F-13d: one settlement settles at most one revenue).
+func (k Keeper) settlementUsedBy(ctx sdk.Context, settlementID string) (string, bool, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.SettlementUseKey(settlementID))
+	if err != nil || bz == nil {
+		return "", false, err
+	}
+	return string(bz), true, nil
+}
+
+func (k Keeper) markSettlementUsed(ctx sdk.Context, settlementID, revenueID string) error {
+	return k.storeService.OpenKVStore(ctx).Set(types.SettlementUseKey(settlementID), []byte(revenueID))
 }
 
 // Performance

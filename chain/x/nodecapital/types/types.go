@@ -81,6 +81,9 @@ var (
 	OrderKeyPref        = []byte{0x05}
 	RevenueKeyPref      = []byte{0x06}
 	PerformanceKeyPref  = []byte{0x07}
+	// SettlementUseKeyPref marks settlements already linked to a revenue
+	// (audit F-13d: one settlement settles at most one revenue).
+	SettlementUseKeyPref = []byte{0x08}
 )
 
 // NodeKey returns the store key for a node.
@@ -110,6 +113,11 @@ func RevenueKey(id string) []byte { return keyWithField(RevenueKeyPref, id) }
 
 // PerformanceKey returns the store key for performance metrics.
 func PerformanceKey(nodeID string) []byte { return keyWithField(PerformanceKeyPref, nodeID) }
+
+// SettlementUseKey returns the store key marking a consumed settlement.
+func SettlementUseKey(settlementID string) []byte {
+	return keyWithField(SettlementUseKeyPref, settlementID)
+}
 
 func keyWithField(prefix []byte, field string) []byte {
 	key := append(append([]byte{}, prefix...), []byte(field)...)

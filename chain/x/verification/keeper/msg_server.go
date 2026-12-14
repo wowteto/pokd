@@ -30,6 +30,10 @@ var _ types.MsgServer = (*msgServer)(nil)
 
 func (m msgServer) RegisterVerifier(ctx context.Context, msg *types.MsgRegisterVerifier) (*types.MsgRegisterVerifierResponse, error) {
 	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	// Audit F-15: apply the same DID format rule as genesis validation.
+	if len(msg.Did) < 8 || len(msg.Did) > 128 || msg.Did[:4] != "did:" {
+		return nil, errorsmod.Wrap(types.ErrInvalidParams, "did must be a did:... identifier (8-128 chars)")
+	}
 	if len(msg.Ed25519Pubkey) != ed25519.PublicKeySize {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "pubkey must be 32 bytes")
 	}
@@ -248,6 +252,32 @@ func (m msgServer) OpenDispute(ctx context.Context, msg *types.MsgOpenDispute) (
 	if !found {
 		return nil, errorsmod.Wrapf(types.ErrNotFound, "task %s", msg.TaskId)
 	}
+	// Audit F-04: only the authority or an assigned verifier's owner may open
+	// a dispute, and only against an open task — previously anyone could
+	// downgrade any task (including verified ones) to disputed for free.
+	if task.Status != types.TaskOpen {
+		return nil, errorsmod.Wrapf(types.ErrTaskClosed, "task is %s", task.Status)
+	}
+	params, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Signer != params.Authority {
+		isAssignedOwner := false
+		for _, key := range task.AssignedVerifiers {
+			v, vFound, vErr := m.GetVerifierByPubkey(ctxSDK, key)
+			if vErr != nil {
+				return nil, vErr
+			}
+			if vFound && v.OwnerAddress == msg.Signer {
+				isAssignedOwner = true
+				break
+			}
+		}
+		if !isAssignedOwner {
+			return nil, errorsmod.Wrap(types.ErrUnauthorized, "only the authority or an assigned verifier owner may open a dispute")
+		}
+	}
 	reason, err := hex.DecodeString(msg.ReasonHash)
 	if err != nil || len(reason) != 32 {
 		return nil, errorsmod.Wrap(types.ErrInvalidTask, "reason_hash must be 32-byte hex")
@@ -320,16 +350,19 @@ func (m msgServer) ResolveDispute(ctx context.Context, msg *types.MsgResolveDisp
 				leading, best = key, count
 			}
 		}
-		if leading != "" {
-			parts := strings.SplitN(leading, "|", 2)
-			hashBytes, _ := hex.DecodeString(parts[1])
-			task.AcceptedResult = parts[0]
-			task.AcceptedResultHash = hashBytes
-			for _, a := range atts {
-				if types.ResultKey(a.Result, a.ResultHash) == leading {
-					if err := m.setPomv(ctxSDK, &types.PomvRecord{TaskId: task.TaskId, VerifierPubkey: a.VerifierPubkey, Epoch: task.Epoch, AcceptedAt: ctxSDK.BlockTime().Unix()}); err != nil {
-						return nil, err
-					}
+		if leading == "" {
+			// Audit F-04: a "valid" resolution with zero attestations must not
+			// mark the task verified with an empty result.
+			return nil, errorsmod.Wrap(types.ErrInvalidTask, "cannot resolve valid without any attestation")
+		}
+		parts := strings.SplitN(leading, "|", 2)
+		hashBytes, _ := hex.DecodeString(parts[1])
+		task.AcceptedResult = parts[0]
+		task.AcceptedResultHash = hashBytes
+		for _, a := range atts {
+			if types.ResultKey(a.Result, a.ResultHash) == leading {
+				if err := m.setPomv(ctxSDK, &types.PomvRecord{TaskId: task.TaskId, VerifierPubkey: a.VerifierPubkey, Epoch: task.Epoch, AcceptedAt: ctxSDK.BlockTime().Unix()}); err != nil {
+					return nil, err
 				}
 			}
 		}

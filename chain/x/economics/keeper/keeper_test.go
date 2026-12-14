@@ -17,6 +17,7 @@ import (
 	moduletestutil "github.com/cosmos/cosmos-sdk/types/module/testutil"
 
 	settlementtypes "github.com/pokd/pokd/chain/x/settlement/types"
+	verificationtypes "github.com/pokd/pokd/chain/x/verification/types"
 
 	"github.com/pokd/pokd/chain/x/economics/keeper"
 	"github.com/pokd/pokd/chain/x/economics/types"
@@ -48,6 +49,24 @@ func (m *mockSettlement) GetSettlement(_ sdk.Context, id string) (*settlementtyp
 	return r, ok, nil
 }
 
+// mockVerification reports a matching PoMV for the test verifier pubkey
+// (hash32) on task1, bound to did:pokd:contrib1 (audit F-07 test fixture).
+type mockVerification struct{}
+
+func (m *mockVerification) GetPomv(_ sdk.Context, taskID string) ([]*verificationtypes.PomvRecord, error) {
+	if taskID == "task1" {
+		return []*verificationtypes.PomvRecord{{TaskId: "task1", VerifierPubkey: hash32}}, nil
+	}
+	return nil, nil
+}
+
+func (m *mockVerification) GetVerifierByPubkey(_ sdk.Context, pubkey []byte) (*verificationtypes.VerifierRecord, bool, error) {
+	if bytes.Equal(pubkey, hash32) {
+		return &verificationtypes.VerifierRecord{Did: "did:pokd:contrib1", Ed25519Pubkey: hash32}, true, nil
+	}
+	return nil, false, nil
+}
+
 func setup(t *testing.T) (keeper.Keeper, sdk.Context, *mockSettlement) {
 	t.Helper()
 	key := storetypes.NewKVStoreKey(types.StoreKey)
@@ -64,12 +83,14 @@ func setup(t *testing.T) (keeper.Keeper, sdk.Context, *mockSettlement) {
 	settle := &mockSettlement{records: map[string]*settlementtypes.SettlementRecord{
 		"settle-1": {
 			SettlementId: "settle-1", RewardId: "reward1", Status: settlementtypes.SettlementSettled,
+			Amount: 5000, Currency: "USD",
 		},
 		"settle-pending": {
 			SettlementId: "settle-pending", RewardId: "reward1", Status: settlementtypes.SettlementPending,
+			Amount: 5000, Currency: "USD",
 		},
 	}}
-	k := keeper.NewKeeper(ss, encCfg.Codec, id, settle)
+	k := keeper.NewKeeper(ss, encCfg.Codec, id, settle, &mockVerification{})
 	require.NoError(t, k.InitGenesis(ctx, &types.GenesisState{Params: &types.Params{Authority: authorityAddr}}))
 	return k, ctx, settle
 }
@@ -104,7 +125,7 @@ func approveTask(t *testing.T, srv types.MsgServer, ctx sdk.Context) {
 
 	proofResp, err := srv.SubmitContributionProof(ctxWrap(ctx), &types.MsgSubmitContributionProof{
 		Signer: contribAddr, Did: "did:pokd:contrib1", Kind: "pomv",
-		EvidenceHash: hash32, TaskId: "task1", Epoch: 1,
+		EvidenceHash: hash32, TaskId: "task1", Epoch: 1, VerifierPubkey: hash32,
 	})
 	require.NoError(t, err)
 
@@ -237,6 +258,7 @@ func TestBadgesAndReputation(t *testing.T) {
 	// Submit a proof for contrib1.
 	_, err = srv.SubmitContributionProof(ctxWrap(ctx), &types.MsgSubmitContributionProof{
 		Signer: contribAddr, Did: "did:pokd:contrib1", Kind: "pomv", EvidenceHash: hash32,
+		TaskId: "task1", VerifierPubkey: hash32,
 	})
 	require.NoError(t, err)
 
@@ -310,6 +332,7 @@ func TestEligibilityEvaluation(t *testing.T) {
 	// One proof -> eligible.
 	_, err = srv.SubmitContributionProof(ctxWrap(ctx), &types.MsgSubmitContributionProof{
 		Signer: contribAddr, Did: "did:pokd:contrib1", Kind: "pomv", EvidenceHash: hash32,
+		TaskId: "task1", VerifierPubkey: hash32,
 	})
 	require.NoError(t, err)
 	resp, err = srv.EvaluateEligibility(ctxWrap(ctx), &types.MsgEvaluateEligibility{

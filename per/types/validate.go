@@ -64,6 +64,15 @@ func (d *RightsDefinition) Validate() error {
 	if d.Delegation != DelegationNone && d.Delegation != DelegationScoped && d.Delegation != DelegationFull {
 		return fmt.Errorf("per: unknown delegation %q", d.Delegation)
 	}
+	// Audit F-09b: policy fields and the permissions list must agree — a
+	// transferable right must grant the transfer permission, and a delegable
+	// right must grant the delegate permission. Handlers re-check both.
+	if d.Transferability != NonTransferable && !seenPerm[PermissionTransfer] {
+		return fmt.Errorf("per: transferable rights must include the transfer permission")
+	}
+	if d.Delegation != DelegationNone && !seenPerm[PermissionDelegate] {
+		return fmt.Errorf("per: delegable rights must include the delegate permission")
+	}
 	if len(d.Revocation.Revokers) == 0 {
 		return fmt.Errorf("per: revocation policy requires at least one revoker")
 	}

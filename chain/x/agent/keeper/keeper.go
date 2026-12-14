@@ -168,6 +168,27 @@ func (k Keeper) GetAuditByAgent(ctx sdk.Context, agentDID string) ([]*types.Audi
 	return out, err
 }
 
+// GetAudit returns an audit record by action id.
+func (k Keeper) GetAudit(ctx sdk.Context, actionID string) (*types.AuditRecord, bool, error) {
+	r := &types.AuditRecord{}
+	found, err := k.get(ctx, types.AuditKey(actionID), r)
+	return r, found, err
+}
+
+// GetAllDelegations returns every delegation record (cascade revocation).
+func (k Keeper) GetAllDelegations(ctx sdk.Context) ([]*types.DelegationRecord, error) {
+	out := make([]*types.DelegationRecord, 0)
+	err := k.iterate(ctx, types.DelegationKeyPref, func(bz []byte) error {
+		d := &types.DelegationRecord{}
+		if err := k.cdc.Unmarshal(bz, d); err != nil {
+			return err
+		}
+		out = append(out, d)
+		return nil
+	})
+	return out, err
+}
+
 func (k Keeper) setAudit(ctx sdk.Context, r *types.AuditRecord) error {
 	if err := k.put(ctx, types.AuditKey(r.ActionId), r); err != nil {
 		return err

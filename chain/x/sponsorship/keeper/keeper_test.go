@@ -3,6 +3,7 @@ package keeper_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,12 +120,21 @@ func TestGrantAndUsage(t *testing.T) {
 	// Usage within quota.
 	_, err = srv.RecordUsage(sdk.WrapSDKContext(ctx), &types.MsgRecordUsage{
 		Signer: sponsorAddr, SponsorId: "did:pokd:sponsor1", GranteeAddress: granteeAddr, AmountUpokd: 80,
+		TxHash: strings.Repeat("a", 64),
 	})
 	require.NoError(t, err)
+
+	// Same tx hash cannot be recorded twice (idempotency, audit F-11).
+	_, err = srv.RecordUsage(sdk.WrapSDKContext(ctx), &types.MsgRecordUsage{
+		Signer: sponsorAddr, SponsorId: "did:pokd:sponsor1", GranteeAddress: granteeAddr, AmountUpokd: 80,
+		TxHash: strings.Repeat("a", 64),
+	})
+	require.Error(t, err)
 
 	// Quota exceeded (100 per epoch).
 	_, err = srv.RecordUsage(sdk.WrapSDKContext(ctx), &types.MsgRecordUsage{
 		Signer: sponsorAddr, SponsorId: "did:pokd:sponsor1", GranteeAddress: granteeAddr, AmountUpokd: 50,
+		TxHash: strings.Repeat("b", 64),
 	})
 	require.Error(t, err)
 
@@ -132,6 +142,7 @@ func TestGrantAndUsage(t *testing.T) {
 	later := ctx.WithBlockHeight(250)
 	_, err = srv.RecordUsage(sdk.WrapSDKContext(later), &types.MsgRecordUsage{
 		Signer: sponsorAddr, SponsorId: "did:pokd:sponsor1", GranteeAddress: granteeAddr, AmountUpokd: 50,
+		TxHash: strings.Repeat("c", 64),
 	})
 	require.NoError(t, err)
 
@@ -176,6 +187,7 @@ func TestGenesisRoundTrip(t *testing.T) {
 	registerSponsor(t, srv, ctx)
 	_, err := srv.RecordUsage(sdk.WrapSDKContext(ctx), &types.MsgRecordUsage{
 		Signer: sponsorAddr, SponsorId: "did:pokd:sponsor1", GranteeAddress: granteeAddr, AmountUpokd: 10,
+		TxHash: strings.Repeat("d", 64),
 	})
 	require.NoError(t, err)
 

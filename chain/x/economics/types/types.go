@@ -71,6 +71,9 @@ var (
 	BadgeByDidPref     = []byte{0x08}
 	ReputationKeyPref  = []byte{0x09}
 	EligibilityKeyPref = []byte{0x0A}
+	// ConsumedProofKeyPref marks contribution proofs already spent completing
+	// a service task (audit F-07: proofs are single-use).
+	ConsumedProofKeyPref = []byte{0x0B}
 )
 
 // BadgeTypes are the recognized non-financial badge types.
@@ -117,6 +120,9 @@ func GoodnessKey(did string) []byte { return keyWithField(GoodnessKeyPref, did) 
 
 // ProofKey returns the store key for a contribution proof.
 func ProofKey(id string) []byte { return keyWithField(ProofKeyPref, id) }
+
+// ConsumedProofKey returns the store key marking a spent proof.
+func ConsumedProofKey(proofID string) []byte { return keyWithField(ConsumedProofKeyPref, proofID) }
 
 // ProofByDidKey returns the store key for a did's proof index entry.
 func ProofByDidKey(did, proofID string) []byte {

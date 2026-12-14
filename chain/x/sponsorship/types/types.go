@@ -26,6 +26,13 @@ var (
 	ParamsKey      = []byte{0x00}
 	SponsorKeyPref = []byte{0x01}
 	UsageKeyPref   = []byte{0x02}
+	// GrantKeyPref tracks outstanding feegrant spend limits per
+	// (sponsor, grantee) so total grants cannot exceed the sponsor budget
+	// (audit F-11). Value: 8-byte big-endian outstanding limit.
+	GrantKeyPref = []byte{0x03}
+	// UsageTxKeyPref indexes recorded usage tx hashes for idempotency
+	// (audit F-11): the same usage event may be recorded only once.
+	UsageTxKeyPref = []byte{0x04}
 )
 
 // SponsorKey returns the store key for a sponsor.
@@ -40,6 +47,26 @@ func UsageKey(id string, epoch uint64) []byte {
 	var b [8]byte
 	binary.BigEndian.PutUint64(b[:], epoch)
 	return append(key, b[:]...)
+}
+
+// GrantKey returns the outstanding-allowance key for (sponsor, grantee).
+func GrantKey(sponsorID, grantee string) []byte {
+	key := append(append([]byte{}, GrantKeyPref...), []byte(sponsorID)...)
+	key = append(key, 0x00)
+	return append(key, []byte(grantee)...)
+}
+
+// GrantsBySponsorPrefix returns the prefix of all grant keys for a sponsor.
+func GrantsBySponsorPrefix(sponsorID string) []byte {
+	key := append(append([]byte{}, GrantKeyPref...), []byte(sponsorID)...)
+	return append(key, 0x00)
+}
+
+// UsageTxKey returns the idempotency key for a recorded usage tx hash.
+func UsageTxKey(sponsorID, txHash string) []byte {
+	key := append(append([]byte{}, UsageTxKeyPref...), []byte(sponsorID)...)
+	key = append(key, 0x00)
+	return append(key, []byte(txHash)...)
 }
 
 // PrefixEndBytes returns the end key for a prefix.

@@ -16,6 +16,7 @@ type AuthorityKeeper interface {
 	RemoveValidator(ctx sdk.Context, msg *authoritytypes.MsgRemoveValidator) error
 	UpdateValidatorPower(ctx sdk.Context, msg *authoritytypes.MsgUpdateValidatorPower) error
 	RotateConsensusKey(ctx sdk.Context, msg *authoritytypes.MsgRotateConsensusKey) error
+	GetValidator(ctx sdk.Context, operatorID string) (*authoritytypes.ValidatorRecord, bool, error)
 	GetParams(ctx sdk.Context) (*authoritytypes.Params, error)
 }
 
@@ -143,7 +144,75 @@ func (k Keeper) GetProposal(ctx sdk.Context, id string) (*types.ProposalRecord, 
 }
 
 func (k Keeper) setProposal(ctx sdk.Context, p *types.ProposalRecord) error {
-	return k.put(ctx, types.ProposalKey(p.ProposalId), p)
+	if err := k.put(ctx, types.ProposalKey(p.ProposalId), p); err != nil {
+		return err
+	}
+	// Maintain the EndBlock active index (audit F-12): only Voting and
+	// EmergencyActive proposals are indexed; finalized ones are removed so
+	// EndBlock cost stays proportional to open proposals, not history.
+	st := k.storeService.OpenKVStore(ctx)
+	if p.Status == types.ProposalVoting || p.Status == types.ProposalEmergencyActive {
+		return st.Set(types.ActiveProposalKey(p.ProposalId), []byte(p.ProposalId))
+	}
+	return st.Delete(types.ActiveProposalKey(p.ProposalId))
+}
+
+// GetActiveProposals returns only proposals EndBlock must process.
+func (k Keeper) GetActiveProposals(ctx sdk.Context) ([]*types.ProposalRecord, error) {
+	out := make([]*types.ProposalRecord, 0)
+	err := k.iterate(ctx, types.ActiveProposalKeyPref, func(bz []byte) error {
+		p, found, err := k.GetProposal(ctx, string(bz))
+		if err != nil {
+			return err
+		}
+		if found {
+			out = append(out, p)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// snapshotEligible records the body's active members as the proposal's
+// eligible voter set (audit F-12).
+func (k Keeper) snapshotEligible(ctx sdk.Context, proposalID, bodyID string) error {
+	members, err := k.GetActiveMembers(ctx, bodyID)
+	if err != nil {
+		return err
+	}
+	st := k.storeService.OpenKVStore(ctx)
+	for _, member := range members {
+		if err := st.Set(types.EligibleKey(proposalID, member.Did), []byte{1}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// eligibleSet returns the snapshot voter set; ok=false when no snapshot
+// exists (genesis-imported proposals fall back to the current roster).
+func (k Keeper) eligibleSet(ctx sdk.Context, proposalID string) (map[string]bool, bool, error) {
+	prefix := types.EligibleByProposalPrefix(proposalID)
+	st := k.storeService.OpenKVStore(ctx)
+	it, err := st.Iterator(prefix, types.PrefixEndBytes(prefix))
+	if err != nil {
+		return nil, false, err
+	}
+	defer it.Close()
+	out := map[string]bool{}
+	for ; it.Valid(); it.Next() {
+		key := it.Key()
+		// key = EligibleKeyPref || proposalID || 0x00 || did || 0x00
+		rest := key[len(prefix):]
+		if len(rest) > 0 && rest[len(rest)-1] == 0x00 {
+			rest = rest[:len(rest)-1]
+		}
+		out[string(rest)] = true
+	}
+	if len(out) == 0 {
+		return nil, false, nil
+	}
+	return out, true, nil
 }
 
 func (k Keeper) GetAllProposals(ctx sdk.Context) ([]*types.ProposalRecord, error) {

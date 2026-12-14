@@ -22,8 +22,16 @@ var _ types.MsgServer = (*msgServer)(nil)
 
 func (m msgServer) RegisterAgent(ctx context.Context, msg *types.MsgRegisterAgent) (*types.MsgRegisterAgentResponse, error) {
 	ctxSDK := sdk.UnwrapSDKContext(ctx)
-	if len(msg.AgentDid) < 8 || msg.AgentDid[:4] != "did:" || len(msg.PrincipalDid) < 8 || msg.PrincipalDid[:4] != "did:" {
-		return nil, errorsmod.Wrap(types.ErrInvalid, "agent and principal must be DIDs")
+	if len(msg.AgentDid) < 8 || len(msg.AgentDid) > 128 || msg.AgentDid[:4] != "did:" || len(msg.PrincipalDid) < 8 || len(msg.PrincipalDid) > 128 || msg.PrincipalDid[:4] != "did:" {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "agent and principal must be DIDs (8-128 chars)")
+	}
+	// Audit F-05: only the AgentDid's controller may register it. Previously
+	// anyone could claim any (agent, principal) pair — squatting a victim's
+	// agent DID permanently or mis-binding it to an attacker principal.
+	// (Principal consent is enforced at delegation creation, which requires
+	// the principal's controller signature.)
+	if err := m.requireController(ctxSDK, msg.AgentDid, msg.Signer); err != nil {
+		return nil, err
 	}
 	if _, found, err := m.GetAgent(ctxSDK, msg.AgentDid); err != nil {
 		return nil, err
@@ -61,8 +69,8 @@ func (m msgServer) CreateDelegation(ctx context.Context, msg *types.MsgCreateDel
 	if agent.Status != types.AgentActive {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "agent is not active")
 	}
-	if msg.DelegationId == "" || len(msg.AllowedOps) == 0 {
-		return nil, errorsmod.Wrap(types.ErrInvalid, "delegation_id and allowed_ops are required")
+	if msg.DelegationId == "" || len(msg.DelegationId) > 128 || len(msg.AllowedOps) == 0 {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "delegation_id (≤128 chars) and allowed_ops are required")
 	}
 	if msg.ExpiresAtHeight <= ctxSDK.BlockHeight() {
 		return nil, errorsmod.Wrap(types.ErrExpired, "expiry must be in the future")
@@ -119,6 +127,17 @@ func (m msgServer) CreateDelegation(ctx context.Context, msg *types.MsgCreateDel
 		if parent.MaxAmountPerEpoch > 0 && (msg.MaxAmountPerEpoch <= 0 || msg.MaxAmountPerEpoch > parent.MaxAmountPerEpoch) {
 			return nil, errorsmod.Wrap(types.ErrScope, "child per-epoch limit exceeds parent")
 		}
+		// Audit F-10: tighten every remaining limit monotonically and bind the
+		// child to the same principal as the parent.
+		if parent.PrincipalDid != msg.PrincipalDid {
+			return nil, errorsmod.Wrap(types.ErrScope, "child principal must match parent principal")
+		}
+		if parent.MaxOpsPerEpoch > 0 && (msg.MaxOpsPerEpoch <= 0 || msg.MaxOpsPerEpoch > parent.MaxOpsPerEpoch) {
+			return nil, errorsmod.Wrap(types.ErrScope, "child ops-per-epoch limit exceeds parent")
+		}
+		if msg.ApprovalThreshold < parent.ApprovalThreshold {
+			return nil, errorsmod.Wrap(types.ErrScope, "child approval threshold loosens parent")
+		}
 		if msg.ExpiresAtHeight > parent.ExpiresAtHeight {
 			return nil, errorsmod.Wrap(types.ErrScope, "child expiry exceeds parent")
 		}
@@ -152,7 +171,30 @@ func (m msgServer) RevokeDelegation(ctx context.Context, msg *types.MsgRevokeDel
 		}
 	}
 	delegation.Status = types.DelegationRevoked
-	return &types.MsgRevokeDelegationResponse{}, m.setDelegation(ctxSDK, delegation)
+	if err := m.setDelegation(ctxSDK, delegation); err != nil {
+		return nil, err
+	}
+	// Audit F-10: cascade — re-delegated children of a revoked parent lose
+	// their authority immediately (previously they kept executing).
+	all, err := m.GetAllDelegations(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	revoked := map[string]bool{msg.DelegationId: true}
+	for changed := true; changed; {
+		changed = false
+		for _, child := range all {
+			if child.Status == types.DelegationActive && revoked[child.ParentDelegationId] {
+				child.Status = types.DelegationRevoked
+				if err := m.setDelegation(ctxSDK, child); err != nil {
+					return nil, err
+				}
+				revoked[child.DelegationId] = true
+				changed = true
+			}
+		}
+	}
+	return &types.MsgRevokeDelegationResponse{}, nil
 }
 
 func (m msgServer) RequestApproval(ctx context.Context, msg *types.MsgRequestApproval) (*types.MsgRequestApprovalResponse, error) {
@@ -220,6 +262,13 @@ func (m msgServer) ExecuteAction(ctx context.Context, msg *types.MsgExecuteActio
 	if msg.ActionId == "" || msg.Op == "" || msg.Amount < 0 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "action_id, op and non-negative amount are required")
 	}
+	// Audit F-10: action ids are unique — re-executing an id must not
+	// overwrite the earlier audit record (audit-trail integrity).
+	if _, found, err := m.GetAudit(ctxSDK, msg.ActionId); err != nil {
+		return nil, err
+	} else if found {
+		return nil, errorsmod.Wrapf(types.ErrDuplicate, "action %s", msg.ActionId)
+	}
 	if !contains(delegation.AllowedOps, msg.Op) {
 		return nil, errorsmod.Wrap(types.ErrScope, "op not allowed by delegation")
 	}
@@ -236,7 +285,8 @@ func (m msgServer) ExecuteAction(ctx context.Context, msg *types.MsgExecuteActio
 	if delegation.MaxAmountPerTx > 0 && msg.Amount > delegation.MaxAmountPerTx {
 		return nil, errorsmod.Wrap(types.ErrLimit, "per-tx limit exceeded")
 	}
-	if delegation.MaxAmountPerEpoch > 0 && delegation.SpentInEpoch+msg.Amount > delegation.MaxAmountPerEpoch {
+	// Overflow-safe form (audit F-14): never compute SpentInEpoch+Amount raw.
+	if delegation.MaxAmountPerEpoch > 0 && (delegation.SpentInEpoch > delegation.MaxAmountPerEpoch || msg.Amount > delegation.MaxAmountPerEpoch-delegation.SpentInEpoch) {
 		return nil, errorsmod.Wrap(types.ErrLimit, "per-epoch limit exceeded")
 	}
 	if delegation.MaxOpsPerEpoch > 0 && delegation.OpsInEpoch >= delegation.MaxOpsPerEpoch {
@@ -321,10 +371,30 @@ func (m msgServer) loadActiveDelegation(ctx sdk.Context, delegationID, signer st
 	if delegation.Status != types.DelegationActive {
 		return nil, nil, errorsmod.Wrap(types.ErrUnauthorized, "delegation is not active")
 	}
-	if ctx.BlockHeight() > delegation.ExpiresAtHeight {
+	if ctx.BlockHeight() >= delegation.ExpiresAtHeight {
 		delegation.Status = types.DelegationExpired
 		_ = m.setDelegation(ctx, delegation)
 		return nil, nil, errorsmod.Wrap(types.ErrExpired, delegation.DelegationId)
+	}
+	// Audit F-10: every ancestor must still be active — a child of a revoked
+	// or expired parent chain must not execute (defense in depth alongside
+	// cascade revocation). Depth-capped to survive any corrupt cycle.
+	parentID := delegation.ParentDelegationId
+	for depth := 0; parentID != "" && depth < 32; depth++ {
+		parent, found, err := m.GetDelegation(ctx, parentID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !found || parent.Status != types.DelegationActive {
+			return nil, nil, errorsmod.Wrap(types.ErrUnauthorized, "parent delegation is not active")
+		}
+		if parent.PrincipalDid != delegation.PrincipalDid {
+			return nil, nil, errorsmod.Wrap(types.ErrUnauthorized, "parent delegation principal mismatch")
+		}
+		parentID = parent.ParentDelegationId
+	}
+	if parentID != "" {
+		return nil, nil, errorsmod.Wrap(types.ErrUnauthorized, "parent delegation chain too deep")
 	}
 	return delegation, agent, nil
 }
