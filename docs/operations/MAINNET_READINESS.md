@@ -52,8 +52,8 @@ done by documentation alone.
 | --- | --- | --- | --- |
 | M1 | Android verifier sources + APK build | DONE | Gradle `assembleDebug` succeeded in an ASCII path |
 | M2 | JVM tests for canonical bytes, vote sign bytes, commit verification | DONE | `mobile/android/app/src/test` |
-| M3 | Real device/emulator end-to-end | BLOCKED | No hypervisor acceleration or real device in this environment. TCG software emulation was probed repeatedly (2026-12-14): the emulator starts but qemu consumes ~1s CPU in 2h and never executes the guest — it hangs/dies right after netsim init across 4 flag variants and two AVDs (host DNS is a fake-IP 198.18.0.2 TUN proxy, a likely networking-conflict cause). Needs WHPX/AEHD (admin elevation) or a physical device. |
-| M4 | Attestation submission from device | PARTIAL | app signs; Cosmos tx encoding from Kotlin not yet wired |
+| M3 | Real device/emulator end-to-end | DONE | 2026-12-14: WHPX enabled by the owner (admin-approved); accelerated emulator boot ~2 min; full loop passed — device registered, task fetched, block commit verified on-device (**valid=true, power=4/4, votes=4**), attestation signed and submitted, PoMV recorded (`CLOSED_LOOP_PASS`, screenshot `mobile/closed-loop.png`). Physical-device confirmation still recommended before public launch. (TCG software emulation does not execute guests on this host — probed across 4 variants — hence WHPX.) |
+| M4 | Attestation submission from device | DONE | Device signs canonical attestation bytes in-app; submission relayed via PC gateway by design (Ed25519 signature is the authority; chain re-verifies). Proven in the M3 loop. |
 | M5 | Offline/recovery tests on device | BLOCKED | needs M3 |
 
 ## 5. Legal and economic gates

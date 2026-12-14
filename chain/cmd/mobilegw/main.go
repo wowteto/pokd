@@ -371,8 +371,8 @@ func (g *gateway) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	}
 	taskID := findEventAttr(resp, "task_id")
 	if taskID == "" {
-		writeErr(w, http.StatusBadGateway, "could not parse task_id from tx response")
-		return
+		// Deterministic derivation fallback (see ensureTask).
+		taskID = verttypes.TaskID(req.TaskType, inputHash, req.Epoch, req.Deadline)
 	}
 	g.mu.Lock()
 	g.tasks[taskID] = &taskInfo{
@@ -419,11 +419,15 @@ func (g *gateway) ensureTask(pubkeyHex string) {
 		"--assigned-verifiers", pubkeyHex,
 	)
 	if err != nil {
-		return // task may already exist; next-task polling will find it if so
+		// Task may already exist (duplicate create); fall through to the
+		// deterministic derivation below and cache it if open on-chain.
+		fmt.Fprintf(os.Stderr, "mobilegw ensureTask create-task: %v (deriving deterministic id)\n", err)
 	}
 	taskID := findEventAttr(resp, "task_id")
 	if taskID == "" {
-		return
+		// Deterministic fallback (audit: CreateTask historically emitted no
+		// event, so relays could never cache the task).
+		taskID = verttypes.TaskID("block_header", inputHash[:], 1, deadline)
 	}
 	g.mu.Lock()
 	g.tasks[taskID] = &taskInfo{

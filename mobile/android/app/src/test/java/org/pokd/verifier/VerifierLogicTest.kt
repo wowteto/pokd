@@ -87,6 +87,48 @@ class BlockVerifierTest {
     }
 
     @Test
+    fun verifyBlockAcceptsNumericBlockIdFlag() {
+        // Real CometBFT RPC emits block_id_flag as integer 2, not the string.
+        val fixture = loadFixture()
+        val mutated = JSONObject(fixture.toString())
+        val sigs = mutated.getJSONObject("block").getJSONObject("last_commit").getJSONArray("signatures")
+        for (i in 0 until sigs.length()) {
+            sigs.getJSONObject(i).put("block_id_flag", 2)
+        }
+        val validators = BlockVerifier.parseValidators(mutated.getJSONObject("validators"))
+        val result = BlockVerifier.verifyBlock(
+            mutated.getJSONObject("block"),
+            validators,
+            mutated.getString("chain_id"),
+        )
+        assertTrue(result.valid)
+        assertEquals(1, result.votesChecked)
+    }
+
+    @Test
+    fun verifyBlockAcceptsRpcPartsField() {
+        // Real CometBFT RPC encodes part-set as "parts" with integer total,
+        // unlike the proto-style fixture ("part_set_header", string total).
+        val fixture = loadFixture()
+        val mutated = JSONObject(fixture.toString())
+        val blockId = mutated.getJSONObject("block").getJSONObject("last_commit").getJSONObject("block_id")
+        val psh = blockId.getJSONObject("part_set_header")
+        val parts = JSONObject()
+            .put("total", psh.getString("total").toInt())
+            .put("hash", psh.getString("hash"))
+        blockId.remove("part_set_header")
+        blockId.put("parts", parts)
+        val validators = BlockVerifier.parseValidators(mutated.getJSONObject("validators"))
+        val result = BlockVerifier.verifyBlock(
+            mutated.getJSONObject("block"),
+            validators,
+            mutated.getString("chain_id"),
+        )
+        assertTrue(result.valid)
+        assertEquals(1, result.votesChecked)
+    }
+
+    @Test
     fun verifyBlockRejectsTamperedSignature() {
         val fixture = loadFixture()
         val tampered = JSONObject(fixture.toString())
@@ -104,5 +146,55 @@ class BlockVerifierTest {
         )
         assertFalse(result.valid)
         assertEquals(0L, result.verifiedPower)
+    }
+}
+
+class Ed25519PureTest {
+
+    private fun jcaPublicRaw(spki: ByteArray): ByteArray = spki.copyOfRange(spki.size - 32, spki.size)
+
+    @Test
+    fun pureSignVerifiesUnderJca() {
+        val seed = ByteArray(32) { (it * 7 + 1).toByte() }
+        val pub = Ed25519Pure.publicKey(seed)
+        val msg = "pokd attestation test message".toByteArray(Charsets.UTF_8)
+        val sig = Ed25519Pure.sign(seed, msg)
+        assertEquals(64, sig.size)
+
+        // Verify with the platform JCA provider (desktop JVM in unit tests).
+        val spkiPrefix = byteArrayOf(
+            0x30, 0x2A, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70, 0x03, 0x21, 0x00
+        )
+        val pubKey = java.security.KeyFactory.getInstance("Ed25519")
+            .generatePublic(java.security.spec.X509EncodedKeySpec(spkiPrefix + pub))
+        val verifier = java.security.Signature.getInstance("Ed25519")
+        verifier.initVerify(pubKey)
+        verifier.update(msg)
+        assertTrue(verifier.verify(sig))
+    }
+
+    @Test
+    fun jcaSignatureVerifiesUnderPure() {
+        val kp = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val msg = ByteArray(64) { (it + 3).toByte() }
+        val signer = java.security.Signature.getInstance("Ed25519")
+        signer.initSign(kp.private)
+        signer.update(msg)
+        val sig = signer.sign()
+        assertTrue(Ed25519Pure.verify(jcaPublicRaw(kp.public.encoded), msg, sig))
+    }
+
+    @Test
+    fun pureRejectsTamperedMessageAndSignature() {
+        val seed = ByteArray(32) { 0x5A.toByte() }
+        val pub = Ed25519Pure.publicKey(seed)
+        val msg = "original".toByteArray(Charsets.UTF_8)
+        val sig = Ed25519Pure.sign(seed, msg)
+        assertTrue(Ed25519Pure.verify(pub, msg, sig))
+        assertFalse(Ed25519Pure.verify(pub, "tampered".toByteArray(Charsets.UTF_8), sig))
+        val bad = sig.copyOf()
+        bad[10] = (bad[10].toInt() xor 0xFF).toByte()
+        assertFalse(Ed25519Pure.verify(pub, msg, bad))
+        assertFalse(Ed25519Pure.verify(pub, msg, sig.copyOf(63)))
     }
 }

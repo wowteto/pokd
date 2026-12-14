@@ -4,10 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.io.File
-import java.security.KeyPairGenerator
 import java.security.KeyStore
-import java.security.Signature
-import java.security.spec.NamedParameterSpec
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -33,49 +30,34 @@ class VerifierIdentity(private val context: Context) {
     data class Identity(val publicKeyRaw: ByteArray, val did: String)
 
     fun loadOrCreate(did: String): Identity {
-        val existing = loadPrivateKeyBytes()
+        val existing = loadSeedBytes()
         if (existing != null) {
-            val pub = publicKeyFromPrivate(existing)
-            return Identity(pub, did)
+            return Identity(Ed25519Pure.publicKey(existing), did)
         }
-        val kp = KeyPairGenerator.getInstance("Ed25519").apply {
-            initialize(NamedParameterSpec.ED25519)
-        }.generateKeyPair()
-        val privateBytes = kp.private.encoded // PKCS#8
-        storePrivateKeyBytes(privateBytes)
-        return Identity(rawPublicKey(kp.public.encoded), did)
+        // Pure Ed25519 (Ed25519Pure): device JCA providers do not reliably
+        // expose KeyPairGenerator "Ed25519" (observed on API 34 emulator).
+        val seed = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        storePrivateKeyBytes(seed)
+        return Identity(Ed25519Pure.publicKey(seed), did)
     }
 
     fun sign(message: ByteArray): ByteArray {
-        val privateBytes = loadPrivateKeyBytes()
+        val seed = loadSeedBytes()
             ?: throw IllegalStateException("identity not initialized")
-        val priv = java.security.KeyFactory.getInstance("Ed25519")
-            .generatePrivate(java.security.spec.PKCS8EncodedKeySpec(privateBytes))
-        val sig = Signature.getInstance("Ed25519")
-        sig.initSign(priv)
-        sig.update(message)
-        return sig.sign()
+        return Ed25519Pure.sign(seed, message)
     }
 
-    private fun publicKeyFromPrivate(privateBytes: ByteArray): ByteArray {
-        val priv = java.security.KeyFactory.getInstance("Ed25519")
-            .generatePrivate(java.security.spec.PKCS8EncodedKeySpec(privateBytes))
-        // Re-derive the public key by loading the matching public material:
-        // store it alongside the wrapped private key at creation time via a
-        // deterministic re-derivation is not available, so we persist it.
-        val pubFile = File(context.filesDir, "verifier.pub")
-        if (pubFile.exists()) return pubFile.readBytes()
-        // Fallback (should not happen after first creation): empty.
-        check(priv != null)
-        return ByteArray(32)
-    }
-
-    private fun rawPublicKey(spki: ByteArray): ByteArray {
-        // SubjectPublicKeyInfo for Ed25519 ends with the 32-byte raw key.
-        require(spki.size >= 32) { "unexpected SPKI length" }
-        val raw = spki.copyOfRange(spki.size - 32, spki.size)
-        File(context.filesDir, "verifier.pub").writeBytes(raw)
-        return raw
+    /**
+     * Returns the stored 32-byte seed, migrating legacy PKCS#8-wrapped keys
+     * (last 32 bytes are the seed in PKCS#8 encoding).
+     */
+    private fun loadSeedBytes(): ByteArray? {
+        val bytes = loadPrivateKeyBytes() ?: return null
+        return when {
+            bytes.size == 32 -> bytes
+            bytes.size > 32 -> bytes.copyOfRange(bytes.size - 32, bytes.size)
+            else -> null
+        }
     }
 
     private fun wrapKey(): SecretKey {

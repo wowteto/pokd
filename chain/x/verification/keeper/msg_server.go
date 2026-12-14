@@ -166,6 +166,12 @@ func (m msgServer) CreateTask(ctx context.Context, msg *types.MsgCreateTask) (*t
 	if err := m.setTask(ctxSDK, task); err != nil {
 		return nil, err
 	}
+	// Emit the task id as an event attribute: relays (mobilegw) discover
+	// created tasks from tx events; without this they cannot cache the task.
+	ctxSDK.EventManager().EmitEvent(sdk.NewEvent("task_created",
+		sdk.NewAttribute("task_id", taskID),
+		sdk.NewAttribute("task_type", task.TaskType),
+	))
 	return &types.MsgCreateTaskResponse{TaskId: taskID, AssignedVerifiers: assigned}, nil
 }
 

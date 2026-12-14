@@ -113,7 +113,7 @@ class MainActivity : Activity() {
                 var task: JSONObject? = null
                 for (attempt in 1..15) {
                     try {
-                        task = httpGetJson("$gateway/tasks/next?pubkey_hex=$pubkeyHex")
+                        task = httpGetJson("$gateway/tasks/next?pubkey_hex=$pubkeyHex", readTimeoutMs = 180_000)
                         break
                     } catch (e: Exception) {
                         setStatus("step4: waiting for task (${attempt})")

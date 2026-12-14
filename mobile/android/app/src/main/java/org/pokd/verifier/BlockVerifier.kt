@@ -3,9 +3,6 @@ package org.pokd.verifier
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.KeyFactory
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
 import java.time.Instant
 import java.util.Base64
 
@@ -31,7 +28,11 @@ object BlockVerifier {
         val commitRound = lastCommit.optString("round").toLongOrNull() ?: 0L
         val blockId = lastCommit.getJSONObject("block_id")
         val blockHash = hexToBytes(blockId.optString("hash"))
-        val psh = blockId.optJSONObject("part_set_header")
+        // Real CometBFT RPC JSON names this "parts" (integer total); proto
+        // fixtures use "part_set_header" (string total). Accept both —
+        // missing it silently zeroes the part-set header and every
+        // signature fails verification.
+        val psh = blockId.optJSONObject("parts") ?: blockId.optJSONObject("part_set_header")
         val pshTotal = psh?.optString("total")?.toLongOrNull() ?: 0L
         val pshHash = hexToBytes(psh?.optString("hash") ?: "")
 
@@ -43,7 +44,11 @@ object BlockVerifier {
         val sigs = lastCommit.optJSONArray("signatures") ?: return VerificationResult(false, 0, totalPower, blockHash.toHex(), 0)
         for (i in 0 until sigs.length()) {
             val sig = sigs.getJSONObject(i)
-            if (sig.optString("block_id_flag") != "BLOCK_ID_FLAG_COMMIT") continue
+            // Real CometBFT RPC JSON encodes BlockIdFlag as integer 2, while
+            // protojson fixtures use the string name; accept both (device
+            // debugging showed string-only checks skip every signature).
+            val flag = sig.optString("block_id_flag")
+            if (flag != "BLOCK_ID_FLAG_COMMIT" && flag != "2") continue
             val address = sig.optString("validator_address").uppercase()
             val validator = byAddress[address] ?: continue
             val ts = parseInstant(sig.optString("timestamp"))
@@ -88,19 +93,9 @@ object BlockVerifier {
     }
 
     private fun verifyEd25519(pubkeyRaw: ByteArray, message: ByteArray, signature: ByteArray): Boolean {
-        return try {
-            val spkiPrefix = byteArrayOf(
-                0x30, 0x2A, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70, 0x03, 0x21, 0x00
-            )
-            val pub = KeyFactory.getInstance("Ed25519")
-                .generatePublic(X509EncodedKeySpec(spkiPrefix + pubkeyRaw))
-            val s = Signature.getInstance("Ed25519")
-            s.initVerify(pub)
-            s.update(message)
-            s.verify(signature)
-        } catch (e: Exception) {
-            false
-        }
+        // Pure Ed25519: JCA "Ed25519" providers are unavailable on some
+        // Android images (see Ed25519Pure). Behaviour is identical everywhere.
+        return Ed25519Pure.verify(pubkeyRaw, message, signature)
     }
 
     private fun parseInstant(text: String): Instant {
@@ -119,11 +114,13 @@ object BlockVerifier {
     fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 }
 
-fun httpGetJson(url: String): JSONObject {
+fun httpGetJson(url: String, readTimeoutMs: Int = 30_000): JSONObject {
     val conn = (URL(url).openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
         connectTimeout = 10_000
-        readTimeout = 10_000
+        // Gateway task creation can block a GET for ~1-2 min (on-chain tx
+        // retries); callers that poll tasks pass a longer budget.
+        readTimeout = readTimeoutMs
     }
     val text = conn.inputStream.bufferedReader().use { it.readText() }
     return JSONObject(text)
@@ -135,7 +132,10 @@ fun httpPostJson(url: String, body: JSONObject): JSONObject {
         doOutput = true
         setRequestProperty("Content-Type", "application/json")
         connectTimeout = 10_000
-        readTimeout = 15_000
+        // Gateway tx relay retries on-chain submission (worst case ~2 min);
+        // the read budget must exceed that or registration/attestation POSTs
+        // spuriously time out while the gateway is still working.
+        readTimeout = 180_000
     }
     conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
     val code = conn.responseCode

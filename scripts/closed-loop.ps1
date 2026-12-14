@@ -146,6 +146,10 @@ try {
     Log-Step "booted=$booted"
     if (-not $booted) { throw "emulator did not boot" }
 
+    # Guest networking (wlan0/DHCP) can lag boot_completed under WHPX; give it
+    # a moment so the app's first gateway connection does not race the route.
+    Start-Sleep -Seconds 8
+
     Log-Step "=== install + launch ==="
     & $adb install -r $Apk
     & $adb shell am start -n org.pokd.verifier/.MainActivity --es autopilot 1
