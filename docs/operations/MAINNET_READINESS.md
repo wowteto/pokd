@@ -52,7 +52,7 @@ done by documentation alone.
 | --- | --- | --- | --- |
 | M1 | Android verifier sources + APK build | DONE | Gradle `assembleDebug` succeeded in an ASCII path |
 | M2 | JVM tests for canonical bytes, vote sign bytes, commit verification | DONE | `mobile/android/app/src/test` |
-| M3 | Real device/emulator end-to-end | BLOCKED | no hypervisor acceleration or device in this environment |
+| M3 | Real device/emulator end-to-end | BLOCKED | No hypervisor acceleration or real device in this environment. TCG software emulation was probed repeatedly (2026-12-14): the emulator starts but qemu consumes ~1s CPU in 2h and never executes the guest — it hangs/dies right after netsim init across 4 flag variants and two AVDs (host DNS is a fake-IP 198.18.0.2 TUN proxy, a likely networking-conflict cause). Needs WHPX/AEHD (admin elevation) or a physical device. |
 | M4 | Attestation submission from device | PARTIAL | app signs; Cosmos tx encoding from Kotlin not yet wired |
 | M5 | Offline/recovery tests on device | BLOCKED | needs M3 |
 

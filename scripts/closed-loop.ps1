@@ -33,28 +33,65 @@ $emulator = Join-Path $sdk "emulator\emulator.exe"
 $buildDir = Join-Path $root "chain\build"
 $env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User')
 
+# Progress is dual-written (host + file) so a long TCG boot remains observable
+# even though redirected host output may buffer.
+$progressLog = Join-Path $buildDir "closed-loop-progress.log"
+function Log-Step([string]$Msg) {
+    $line = "$(Get-Date -Format HH:mm:ss) $Msg"
+    Write-Host $line
+    Add-Content -Path $progressLog -Value $line
+}
+function Invoke-LocalnetAction([string]$ActionName, [string]$LogBase) {
+    # Poll HasExited instead of -Wait / pipeline capture: synchronous waits
+    # on a redirected stream can block forever in .NET when long-lived node
+    # grandchildren keep the redirected handle open (observed twice with
+    # this script; process-exit polling is immune).
+    $proc = Start-Process -FilePath "powershell.exe" `
+        -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $root "scripts\localnet.ps1"), "-Action", $ActionName) `
+        -PassThru -NoNewWindow `
+        -RedirectStandardOutput (Join-Path $buildDir "$LogBase.log") `
+        -RedirectStandardError (Join-Path $buildDir "$LogBase.err.log")
+    $deadline = (Get-Date).AddSeconds(180)
+    while ($true) {
+        $proc.Refresh()
+        if ($proc.HasExited) { break }
+        if ((Get-Date) -gt $deadline) { throw "timeout waiting for localnet $ActionName (pid $($proc.Id))" }
+        Start-Sleep -Milliseconds 500
+    }
+    $exitCode = $null
+    try { $exitCode = $proc.ExitCode } catch { }
+    if ($null -ne $exitCode -and $exitCode -ne 0) { throw "localnet $ActionName failed with exit code $exitCode; see $LogBase.err.log" }
+}
+
 function Wait-Height([int]$Target, [int]$Attempts = 90) {
+    # curl.exe with a hard --max-time: Invoke-RestMethod's TimeoutSec does not
+    # bound response reads in PS 5.1 and can hang indefinitely against a
+    # start-up RPC listener (observed; curl returns within 3s regardless).
     for ($i = 0; $i -lt $Attempts; $i++) {
         Start-Sleep -Seconds 2
         try {
-            $st = Invoke-RestMethod "http://127.0.0.1:26657/status" -TimeoutSec 2
-            if ([int64]$st.result.sync_info.latest_block_height -ge $Target) { return [int64]$st.result.sync_info.latest_block_height }
+            $raw = & curl.exe --silent --max-time 3 "http://127.0.0.1:26657/status" 2>$null
+            if ($raw) {
+                $h = [int64](($raw | ConvertFrom-Json).result.sync_info.latest_block_height)
+                if ($h -ge $Target) { return $h }
+            }
         } catch { }
+        if ($i % 15 -eq 0) { Log-Step "waiting for height $Target (attempt $i)" }
     }
     return 0
 }
 
 $gwProc = $null
 try {
-    Write-Host "=== localnet init ==="
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "scripts\localnet.ps1") -Action init *> (Join-Path $buildDir "cl-init.log")
-    Write-Host "=== localnet start ==="
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "scripts\localnet.ps1") -Action start *> (Join-Path $buildDir "cl-start.log")
+    Log-Step "=== localnet init ==="
+    Invoke-LocalnetAction "init" "cl-init"
+    Log-Step "=== localnet start ==="
+    Invoke-LocalnetAction "start" "cl-start"
     $h = Wait-Height 10
-    Write-Host "height=$h"
+    Log-Step "height=$h"
     if ($h -eq 0) { throw "localnet did not reach height 10" }
 
-    Write-Host "=== gateway start ==="
+    Log-Step "=== gateway start ==="
     $gwExe = Join-Path $buildDir "mobilegw.exe"
     $gwProc = Start-Process -FilePath $gwExe -ArgumentList @(
         "-pokdd", (Join-Path $buildDir "pokdd.exe"),
@@ -64,12 +101,20 @@ try {
         "-rpc", "http://127.0.0.1:26657",
         "-listen", "127.0.0.1:8080"
     ) -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $buildDir "mobilegw.log") -RedirectStandardError (Join-Path $buildDir "mobilegw.err.log")
-    Write-Host "gateway pid=$($gwProc.Id)"
-    Start-Sleep -Seconds 3
-    $info = Invoke-RestMethod "http://127.0.0.1:8080/info" -TimeoutSec 5
-    Write-Host "gateway info: owner=$($info.owner_address) chain=$($info.chain_id)"
+    if ($null -eq $gwProc) { throw "gateway process failed to start" }
+    Log-Step "gateway pid=$($gwProc.Id)"
+    $info = $null
+    for ($i = 0; $i -lt 20 -and $null -eq $info; $i++) {
+        Start-Sleep -Seconds 1
+        try { $info = Invoke-RestMethod "http://127.0.0.1:8080/info" -TimeoutSec 3 } catch { }
+    }
+    if ($null -eq $info) {
+        Get-Content (Join-Path $buildDir "mobilegw.err.log") -Tail 10 -ErrorAction SilentlyContinue
+        throw "gateway did not become ready on 127.0.0.1:8080"
+    }
+    Log-Step "gateway info: owner=$($info.owner_address) chain=$($info.chain_id)"
 
-    Write-Host "=== emulator start ==="
+    Log-Step "=== emulator start ==="
     & $adb emu kill *> $null
     Start-Sleep -Seconds 2
     $emuLog = Join-Path $buildDir "emulator.log"
@@ -81,25 +126,27 @@ try {
         $emuArgs += @("-gpu", "swiftshader_indirect")
     }
     $emuProc = Start-Process -FilePath $emulator -ArgumentList $emuArgs -PassThru -NoNewWindow -RedirectStandardOutput $emuLog -RedirectStandardError (Join-Path $buildDir "emulator.err.log")
-    Write-Host "emulator pid=$($emuProc.Id)"
+    if ($null -eq $emuProc) { throw "emulator process failed to start ($emulator)" }
+    Log-Step "emulator pid=$($emuProc.Id)"
 
     $booted = $false
     $bootAttempts = [int]($BootTimeoutMinutes * 60 / 4)
     for ($i = 0; $i -lt $bootAttempts; $i++) {
         Start-Sleep -Seconds 4
         if ($emuProc.HasExited) {
-            Write-Host "emulator exited early code=$($emuProc.ExitCode)"
+            Log-Step "emulator exited early code=$($emuProc.ExitCode)"
             Get-Content $emuLog -Tail 15 -ErrorAction SilentlyContinue
             Get-Content (Join-Path $buildDir "emulator.err.log") -Tail 15 -ErrorAction SilentlyContinue
             break
         }
+        if ($i % 60 -eq 0) { Log-Step "waiting for boot (attempt $i of $bootAttempts)" }
         $b = (& $adb shell getprop sys.boot_completed 2>$null)
         if ($b -and $b.Trim() -eq "1") { $booted = $true; break }
     }
-    Write-Host "booted=$booted"
+    Log-Step "booted=$booted"
     if (-not $booted) { throw "emulator did not boot" }
 
-    Write-Host "=== install + launch ==="
+    Log-Step "=== install + launch ==="
     & $adb install -r $Apk
     & $adb shell am start -n org.pokd.verifier/.MainActivity --es autopilot 1
     Start-Sleep -Seconds 15
@@ -131,13 +178,13 @@ try {
     Get-Content (Join-Path $buildDir "mobilegw.err.log") -Tail 8 -ErrorAction SilentlyContinue
 
     if ($pomv -gt 0) {
-        Write-Host "CLOSED_LOOP_PASS"
+        Log-Step "CLOSED_LOOP_PASS"
     } else {
-        Write-Host "CLOSED_LOOP_FAIL pomv=$pomv"
+        Log-Step "CLOSED_LOOP_FAIL pomv=$pomv"
     }
 }
 finally {
     & $adb emu kill *> $null
     if ($gwProc) { Stop-Process -Id $gwProc.Id -Force -ErrorAction SilentlyContinue }
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "scripts\localnet.ps1") -Action stop *> $null
+    try { Invoke-LocalnetAction "stop" "cl-stop" } catch { Write-Host "localnet stop failed: $_" }
 }
