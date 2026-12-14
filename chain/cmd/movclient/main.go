@@ -211,8 +211,19 @@ func run() error {
 	return fmt.Errorf("PoMV not recorded (attestation may be pending disputes)")
 }
 
+// gatewayToken returns the optional shared API token for token-protected
+// gateways (POKD_GATEWAY_TOKEN). Empty keeps the loopback-devnet default.
+func gatewayToken() string { return os.Getenv("POKD_GATEWAY_TOKEN") }
+
 func getJSON(url string, out any) error {
-	resp, err := http.Get(url) // #nosec G107 -- url built only from the hardcoded localhost gatewayBase const
+	req, err := http.NewRequest(http.MethodGet, url, nil) // #nosec G107 -- url built only from the hardcoded localhost gatewayBase const
+	if err != nil {
+		return err
+	}
+	if tok := gatewayToken(); tok != "" {
+		req.Header.Set("X-POKD-Token", tok)
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -226,7 +237,15 @@ func getJSON(url string, out any) error {
 
 func postJSON(url string, payload any) (map[string]any, error) {
 	bz, _ := json.Marshal(payload)
-	resp, err := http.Post(url, "application/json", bytes.NewReader(bz)) // #nosec G107 -- url built only from the hardcoded localhost gatewayBase const
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(bz)) // #nosec G107 -- url built only from the hardcoded localhost gatewayBase const
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if tok := gatewayToken(); tok != "" {
+		req.Header.Set("X-POKD-Token", tok)
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err
 	}

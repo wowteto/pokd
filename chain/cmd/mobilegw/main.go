@@ -10,7 +10,9 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -38,6 +41,7 @@ type gateway struct {
 	rpcHTTP       string // http://host:port for RPC proxy
 	owner         string // relayer account address (from keyring)
 	webhookSecret string
+	authToken     string // shared API token; empty = no client auth (loopback devnet)
 
 	mu    sync.Mutex
 	tasks map[string]*taskInfo // by task id
@@ -60,8 +64,33 @@ func main() {
 	rpcHTTP := flag.String("rpc", "http://127.0.0.1:26657", "CometBFT RPC HTTP base URL")
 	listen := flag.String("listen", "127.0.0.1:8080", "listen address")
 	account := flag.String("account", "validator", "relayer account name in keyring")
-	webhookSecret := flag.String("webhook-secret", "pokd-dev-webhook-secret", "HMAC secret for payment webhooks (devnet default; override in production)")
+	webhookSecret := flag.String("webhook-secret", "", "HMAC secret for payment webhooks (default: $POKD_WEBHOOK_SECRET, else a random ephemeral secret)")
+	authToken := flag.String("token", "", "shared API token clients must send as X-POKD-Token (default: $POKD_GATEWAY_TOKEN; empty = no auth, loopback devnet only)")
 	flag.Parse()
+
+	// Webhook secret resolution: flag > env > random ephemeral. A hardcoded
+	// public default would let anyone forge provider webhooks.
+	secret := *webhookSecret
+	if secret == "" {
+		secret = os.Getenv("POKD_WEBHOOK_SECRET")
+	}
+	if secret == "" {
+		b := make([]byte, 32)
+		if _, err := rand.Read(b); err != nil {
+			fatal(err)
+		}
+		secret = hex.EncodeToString(b)
+		fmt.Fprintln(os.Stderr, "WARNING mobilegw: no -webhook-secret/$POKD_WEBHOOK_SECRET set; generated ephemeral webhook secret (restarts invalidate provider webhooks; set one for production)")
+	}
+	token := *authToken
+	if token == "" {
+		token = os.Getenv("POKD_GATEWAY_TOKEN")
+	}
+	// Loud warning when binding beyond loopback without client auth: the
+	// gateway submits transactions with the operator's relayer key.
+	if token == "" && !isLoopbackListen(*listen) {
+		fmt.Fprintln(os.Stderr, "WARNING mobilegw: listen address is not loopback and no -token/$POKD_GATEWAY_TOKEN is set; anyone who can reach this port can relay transactions through the operator key. Bind loopback or set a token.")
+	}
 
 	owner, err := resolveOwner(*pokdd, *home, *account)
 	if err != nil {
@@ -70,7 +99,7 @@ func main() {
 	g := &gateway{
 		pokdd: *pokdd, home: *home, chainID: *chainID,
 		node: *node, rpcHTTP: strings.TrimSuffix(*rpcHTTP, "/"),
-		owner: owner, webhookSecret: *webhookSecret, tasks: map[string]*taskInfo{},
+		owner: owner, webhookSecret: secret, authToken: token, tasks: map[string]*taskInfo{},
 	}
 
 	mux := http.NewServeMux()
@@ -92,7 +121,7 @@ func main() {
 	fmt.Printf("mobilegw owner=%s chain=%s listen=%s\n", g.owner, g.chainID, *listen)
 	server := &http.Server{ //nolint:gosec // timeouts are set below
 		Addr:              *listen,
-		Handler:           mux,
+		Handler:           g.withAuth(http.MaxBytesHandler(mux, 1<<20)),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -106,6 +135,35 @@ func main() {
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "mobilegw:", err)
 	os.Exit(1)
+}
+
+// withAuth requires the shared API token (X-POKD-Token header) on every route
+// when a token is configured. Empty token preserves loopback-devnet behavior.
+func (g *gateway) withAuth(next http.Handler) http.Handler {
+	if g.authToken == "" {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := r.Header.Get("X-POKD-Token")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(g.authToken)) != 1 {
+			writeErr(w, http.StatusUnauthorized, "invalid token")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isLoopbackListen reports whether a listen address binds only loopback.
+func isLoopbackListen(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func resolveOwner(pokdd, home, account string) (string, error) {
@@ -525,7 +583,7 @@ func (g *gateway) handleEVMConfirm(w http.ResponseWriter, r *http.Request) {
 // outcome to x/settlement. Works with any PSP that can sign webhooks;
 // no specific provider integration is required.
 func (g *gateway) handleWebhook(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(r.Body)
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

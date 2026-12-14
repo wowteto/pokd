@@ -182,6 +182,14 @@ func TestRegisterAuthorizationAndIdempotency(t *testing.T) {
 	if rec := doRequest(handler, http.MethodPost, "/register", ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("missing key: expected 401, got %d", rec.Code)
 	}
+	// Empty configured key must fail closed even with an empty header
+	// (regression: empty==empty would otherwise authenticate).
+	cfgNoKey := testConfig(t)
+	cfgNoKey.AdminAPIKey = ""
+	svcNoKey := NewNodeService(cfgNoKey, fakeHealth{}, &fakeCLI{queryErr: notFoundErr})
+	if rec := doRequest(svcNoKey.Handler(), http.MethodPost, "/register", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("empty configured key: expected 401, got %d", rec.Code)
+	}
 	if rec := doRequest(handler, http.MethodPost, "/register", "wrong"); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong key: expected 401, got %d", rec.Code)
 	}

@@ -43,7 +43,14 @@ func main() {
 		fmt.Println("home node: registration:", result)
 	}
 
-	server := &http.Server{Addr: cfg.Listen, Handler: service.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	server := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           service.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
 	go func() {
 		fmt.Printf("POKD home node daemon listening on %s (node %s)\n", cfg.Listen, cfg.NodeID)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {

@@ -132,7 +132,9 @@ func unwrapNode(resp map[string]any) map[string]any {
 }
 
 func (s *NodeService) handleRegister(w http.ResponseWriter, r *http.Request) {
-	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Admin-Key")), []byte(s.cfg.AdminAPIKey)) != 1 {
+	// Fail closed: an empty configured key must never authenticate (an empty
+	// header would otherwise compare equal to an empty configured key).
+	if s.cfg.AdminAPIKey == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Admin-Key")), []byte(s.cfg.AdminAPIKey)) != 1 {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid admin key"})
 		return
 	}

@@ -28,7 +28,7 @@ done by documentation alone.
 
 | # | Gate | Status | Notes |
 | --- | --- | --- | --- |
-| S1 | Independent security audit | BLOCKED | Requires an external auditor. Must not be self-certified. |
+| S1 | Independent security audit | BLOCKED | Requires an external auditor. Must not be self-certified. Internal AI audit completed 2026-12-14 (`docs/security/AI_SECURITY_AUDIT_2026-12-14.md`, gosec 0 findings, 3 confirmed findings fixed) — this does **not** close S1. |
 | S2 | Audit findings fixed and re-tested | NOT STARTED | follows S1 |
 | S3 | Threat model current | DONE | `THREAT_MODEL.md`, `NODE_CAPITAL_THREAT_MODEL.md` |
 | S4 | Secret scanning + key hygiene | DONE | no key material committed; `.gitignore` covers keys/builds |
