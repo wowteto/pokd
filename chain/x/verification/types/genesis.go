@@ -33,7 +33,7 @@ func (gs *GenesisState) Validate() error {
 		if _, ok := tasks[task.TaskId]; ok {
 			return fmt.Errorf("verification: tasks[%d]: duplicate id", i)
 		}
-		if task.RequiredAttestations == 0 || uint32(len(task.AssignedVerifiers)) < task.RequiredAttestations {
+		if task.RequiredAttestations == 0 || int64(len(task.AssignedVerifiers)) < int64(task.RequiredAttestations) {
 			return fmt.Errorf("verification: tasks[%d]: quorum exceeds assignments", i)
 		}
 		tasks[task.TaskId] = task

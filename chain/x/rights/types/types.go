@@ -1,6 +1,7 @@
 package types
 
 import (
+	"encoding/binary"
 	"fmt"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -47,7 +48,9 @@ func CompositionKey(aggregateID string) []byte {
 func ApprovalKey(rightsID string, ruleIndex uint32, approver string) []byte {
 	key := append(append([]byte{}, ApprovalKeyPrefix...), []byte(rightsID)...)
 	key = append(key, 0x00)
-	key = append(key, byte(ruleIndex>>24), byte(ruleIndex>>16), byte(ruleIndex>>8), byte(ruleIndex))
+	var idx [4]byte
+	binary.BigEndian.PutUint32(idx[:], ruleIndex)
+	key = append(key, idx[:]...)
 	key = append(key, 0x00)
 	return append(key, []byte(approver)...)
 }

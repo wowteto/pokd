@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"math"
 	"sort"
 	"strings"
 
@@ -50,12 +51,16 @@ func (m msgServer) RegisterVerifier(ctx context.Context, msg *types.MsgRegisterV
 		return nil, errorsmod.Wrap(types.ErrInvalidSignature, "proof of possession failed")
 	}
 
+	height := ctxSDK.BlockHeight()
+	if height < 0 {
+		return nil, errorsmod.Wrap(types.ErrInvalidParams, "negative block height")
+	}
 	record := &types.VerifierRecord{
 		Did:              msg.Did,
 		Ed25519Pubkey:    msg.Ed25519Pubkey,
 		OwnerAddress:     msg.Signer,
 		Status:           types.StatusActive,
-		RegisteredHeight: uint64(ctxSDK.BlockHeight()),
+		RegisteredHeight: uint64(height), // #nosec G115 -- checked non-negative above
 	}
 	if err := m.setVerifier(ctxSDK, record); err != nil {
 		return nil, err
@@ -120,12 +125,12 @@ func (m msgServer) CreateTask(ctx context.Context, msg *types.MsgCreateTask) (*t
 		if err != nil {
 			return nil, err
 		}
-		if uint32(len(pool)) < params.MinVerifiers {
+		if int64(len(pool)) < int64(params.MinVerifiers) {
 			return nil, errorsmod.Wrapf(types.ErrInsufficientPool, "need %d, have %d", params.MinVerifiers, len(pool))
 		}
 		assigned = selectVerifiers(epochSeed(ctxSDK, msg.Epoch, taskID), pool, msg.RequiredAttestations)
 	} else {
-		if uint32(len(assigned)) < msg.RequiredAttestations {
+		if int64(len(assigned)) < int64(msg.RequiredAttestations) {
 			return nil, errorsmod.Wrap(types.ErrInvalidTask, "assignments below quorum")
 		}
 		seen := map[string]bool{}
@@ -371,11 +376,14 @@ func (m msgServer) updateTally(ctx sdk.Context, task *types.TaskRecord) (bool, e
 	if err != nil {
 		return false, err
 	}
+	if len(atts) > math.MaxUint32 {
+		return false, errorsmod.Wrap(types.ErrInvalidTask, "attestation count overflow")
+	}
 	counts := map[string]int{}
 	for _, a := range atts {
 		counts[types.ResultKey(a.Result, a.ResultHash)]++
 	}
-	task.AttestationCount = uint32(len(atts))
+	task.AttestationCount = uint32(len(atts)) // #nosec G115 -- bounded by the MaxUint32 check above
 	bestKey := ""
 	best := 0
 	for key, count := range counts {
@@ -383,7 +391,7 @@ func (m msgServer) updateTally(ctx sdk.Context, task *types.TaskRecord) (bool, e
 			bestKey, best = key, count
 		}
 	}
-	task.MatchingCount = uint32(best)
+	task.MatchingCount = uint32(best) // #nosec G115 -- best <= len(atts), bounded above
 
 	if best >= int(task.RequiredAttestations) {
 		task.Status = types.TaskVerified
@@ -462,9 +470,11 @@ func selectVerifiers(seed []byte, pool []*types.VerifierRecord, count uint32) []
 		}
 		return bytes.Compare(items[i].key, items[j].key) < 0
 	})
-	if int(count) > len(items) {
-		count = uint32(len(items))
+	n := int64(count)
+	if n > int64(len(items)) {
+		n = int64(len(items))
 	}
+	count = uint32(n) // #nosec G115 -- n is clamped to len(items) above
 	out := make([][]byte, 0, count)
 	for _, item := range items[:count] {
 		out = append(out, item.key)

@@ -96,7 +96,11 @@ func (m msgServer) CreateSettlement(ctx context.Context, msg *types.MsgCreateSet
 		return nil, errorsmod.Wrap(types.ErrInvalid, "rights_id or reward_id is required")
 	}
 
-	nonce := uint64(ctxSDK.BlockHeight())
+	height := ctxSDK.BlockHeight()
+	if height < 0 {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "negative block height")
+	}
+	nonce := uint64(height) // #nosec G115 -- checked non-negative above
 	id := types.SettlementID(msg.ProviderId, msg.RightsId, msg.RewardId, msg.Amount, nonce)
 	for {
 		if _, exists, err := m.GetSettlement(ctxSDK, id); err != nil {

@@ -18,7 +18,7 @@ done by documentation alone.
 | E5 | Authority runtime updates | DONE (devnet) | `-Nodes 5 -Action authority-test` |
 | E6 | Home Node registers and is queryable | DONE | `-Action home-test` |
 | E7 | Dependency vulnerability scan | PARTIAL | `docs/security/GOVULNCHECK_REPORT.md`: x/net advisories fixed by upgrade; 6 stdlib advisories need Go ≥1.27.5 (local MSI needs elevation); 1 unfixable upstream openpgp advisory tracked |
-| E8 | CI pipeline (format, vet, tests, vuln scan) | DONE | `.github/workflows/ci.yml` |
+| E8 | CI pipeline (format, vet, tests, vuln scan, gosec) | DONE | `.github/workflows/ci.yml` (gosec job: hand-written Go must scan at 0 unexplained findings) |
 | E9 | Reproducible release builds + checksums | NOT STARTED | needs release tooling/signing |
 | E10 | State export/import and upgrade migration tests | PARTIAL | export implemented; coordinated-upgrade rehearsal missing |
 | E11 | Fuzz/property tests for PER canonicalization and keepers | PARTIAL | property-style unit tests exist; fuzzing harness missing |

@@ -69,6 +69,9 @@ func (p *PokddCLI) TxJSON(args ...string) (map[string]any, error) {
 }
 
 func run(name string, args ...string) ([]byte, error) {
+	// #nosec G204 G702 -- name is the operator-configured pokdd binary path from
+	// the operator's own config file; args are fixed pokdd subcommands built
+	// internally and executed without a shell.
 	cmd := exec.Command(name, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

@@ -441,14 +441,19 @@ func emit(ctx sdk.Context, eventType string, attrs ...sdk.Attribute) {
 	ctx.EventManager().EmitEvent(sdk.NewEvent(eventType, attrs...))
 }
 
+// encodePower stores a validator power as 8-byte big-endian. Powers reaching
+// this function are validated to [1, MaxValidatorPower] at genesis and in the
+// keeper update paths; the conversion is a bit-pattern encoding, round-tripped
+// by decodePower.
 func encodePower(power int64) []byte {
 	bz := make([]byte, 8)
-	binary.BigEndian.PutUint64(bz, uint64(power))
+	binary.BigEndian.PutUint64(bz, uint64(power)) // #nosec G115 -- power validated to [1, MaxValidatorPower] before reaching here
 	return bz
 }
 
 func decodePower(bz []byte) int64 {
-	return int64(binary.BigEndian.Uint64(bz))
+	// Values are written only by encodePower from this module's own store.
+	return int64(binary.BigEndian.Uint64(bz)) // #nosec G115 -- bit-pattern decode of encodePower output
 }
 
 func sortUpdates(updates []abci.ValidatorUpdate) {

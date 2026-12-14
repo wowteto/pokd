@@ -34,6 +34,9 @@ local.properties
 node_modules/
 npm-debug.log*
 
+# Local scan/test logs
+*.log
+
 # OpenSpec / editor / OS
 .DS_Store
 Thumbs.db

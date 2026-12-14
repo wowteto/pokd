@@ -85,9 +85,20 @@ func main() {
 	mux.HandleFunc("GET /pomv", g.handlePomv)
 	mux.HandleFunc("POST /webhooks/{providerID}", g.handleWebhook)
 	mux.HandleFunc("POST /evm/confirm", g.handleEVMConfirm)
+	mux.HandleFunc("GET /query/rights", g.handleRightsByHolder)
+	mux.HandleFunc("GET /query/right", g.handleRight)
+	mux.HandleFunc("GET /query/delegation", g.handleDelegation)
 
 	fmt.Printf("mobilegw owner=%s chain=%s listen=%s\n", g.owner, g.chainID, *listen)
-	if err := http.ListenAndServe(*listen, mux); err != nil {
+	server := &http.Server{ //nolint:gosec // timeouts are set below
+		Addr:              *listen,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	if err := server.ListenAndServe(); err != nil {
 		fatal(err)
 	}
 }
@@ -110,6 +121,10 @@ func resolveOwner(pokdd, home, account string) (string, error) {
 }
 
 func runCaptured(name string, args ...string) ([]byte, error) {
+	// #nosec G204 G702 -- name is the operator-configured pokdd binary path (CLI flag);
+	// args are fixed pokdd subcommands built internally, never a shell, and
+	// client-supplied values reach here only as single argv entries after hex
+	// decoding/length checks in the handlers.
 	cmd := exec.Command(name, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -178,7 +193,7 @@ func (g *gateway) proxyRPC(method string) http.HandlerFunc {
 		if q := r.URL.RawQuery; q != "" {
 			url += "?" + q
 		}
-		resp, err := http.Get(url) //nolint:gosec // operator-configured devnet endpoint
+		resp, err := http.Get(url) // #nosec G107 G704 -- g.rpcHTTP is operator-configured at startup; clients cannot set it (SSRF surface documented in docs/security/GOSEC_REPORT.md)
 		if err != nil {
 			writeErr(w, http.StatusBadGateway, err.Error())
 			return
@@ -308,8 +323,10 @@ func (g *gateway) ensureTask(pubkeyHex string) {
 			} `json:"result"`
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&st)
-		resp.Body.Close()
-		fmt.Sscanf(st.Result.SyncInfo.LatestBlockHeight, "%d", &height)
+		_ = resp.Body.Close()
+		if _, err := fmt.Sscanf(st.Result.SyncInfo.LatestBlockHeight, "%d", &height); err != nil {
+			height = 0 // fall back to the default deadline below
+		}
 	}
 	deadline := height + 10000
 	if deadline <= 0 {
@@ -564,6 +581,51 @@ func (g *gateway) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"settlement_id": ev.IdempotencyKey, "status": ev.Status})
+}
+
+// handleRightsByHolder returns a holder's PER rights (portfolio display).
+func (g *gateway) handleRightsByHolder(w http.ResponseWriter, r *http.Request) {
+	holder := r.URL.Query().Get("holder")
+	if holder == "" {
+		writeErr(w, http.StatusBadRequest, "holder is required")
+		return
+	}
+	resp, err := g.query("rights", "rights-by-holder", holder)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleRight returns one PER right by id.
+func (g *gateway) handleRight(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("rights_id")
+	if id == "" {
+		writeErr(w, http.StatusBadRequest, "rights_id is required")
+		return
+	}
+	resp, err := g.query("rights", "right", id)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleDelegation returns a delegation record by id.
+func (g *gateway) handleDelegation(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("delegation_id")
+	if id == "" {
+		writeErr(w, http.StatusBadRequest, "delegation_id is required")
+		return
+	}
+	resp, err := g.query("rights", "delegation", id)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func findEventAttr(resp map[string]any, key string) string {

@@ -54,7 +54,12 @@ class MainActivity : Activity() {
         }
         resultView = TextView(this).apply { text = "" }
 
+        val networkButton = Button(this).apply {
+            text = "Explorer & PER portfolio"
+            setOnClickListener { startActivity(android.content.Intent(this@MainActivity, NetworkActivity::class.java)) }
+        }
         layout.addView(title)
+        layout.addView(networkButton)
         layout.addView(gatewayInput)
         layout.addView(statusView)
         layout.addView(runButton)

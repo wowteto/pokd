@@ -12,6 +12,10 @@
 device evidence, legal review). This repository will change this status only when
 those gates are closed with evidence.
 
+**Interactive status page:** https://wowteto.github.io/pokd/ — filterable
+readiness gates plus a live tester for your own local devnet node (the page is
+static documentation; it shows the true NOT-launched status above).
+
 **Beyond tokens. Toward a programmable global economy.**
 
 POKD is a sovereign public blockchain for **Programmable Economic Rights (PER)** with a

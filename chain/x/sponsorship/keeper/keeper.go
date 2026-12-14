@@ -36,7 +36,11 @@ func (k Keeper) Epoch(ctx sdk.Context) uint64 {
 	if err != nil || params.EpochLength <= 0 {
 		return 0
 	}
-	return uint64(ctx.BlockHeight()) / uint64(params.EpochLength)
+	height := ctx.BlockHeight()
+	if height < 0 {
+		return 0
+	}
+	return uint64(height) / uint64(params.EpochLength) // #nosec G115 -- height checked non-negative; EpochLength checked positive above
 }
 
 // GetParams returns sponsorship params.
@@ -140,7 +144,7 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 	for ; it.Valid(); it.Next() {
 		s := &types.SponsorRecord{}
 		if err := k.cdc.Unmarshal(it.Value(), s); err != nil {
-			it.Close()
+			_ = it.Close() // original unmarshal error takes precedence
 			return nil, err
 		}
 		sponsors = append(sponsors, s)
@@ -156,7 +160,7 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 	for ; it.Valid(); it.Next() {
 		u := &types.UsageRecord{}
 		if err := k.cdc.Unmarshal(it.Value(), u); err != nil {
-			it.Close()
+			_ = it.Close() // original unmarshal error takes precedence
 			return nil, err
 		}
 		usages = append(usages, u)

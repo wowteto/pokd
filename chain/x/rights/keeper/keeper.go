@@ -91,7 +91,7 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 	for ; it.Valid(); it.Next() {
 		r := &types.RightsRecord{}
 		if err := k.cdc.Unmarshal(it.Value(), r); err != nil {
-			it.Close()
+			_ = it.Close() // original unmarshal error takes precedence
 			return nil, err
 		}
 		rights = append(rights, r)
@@ -108,7 +108,7 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 	for ; it.Valid(); it.Next() {
 		c := &types.CompositionRecord{}
 		if err := k.cdc.Unmarshal(it.Value(), c); err != nil {
-			it.Close()
+			_ = it.Close() // original unmarshal error takes precedence
 			return nil, err
 		}
 		compositions = append(compositions, c)
@@ -125,7 +125,7 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 	for ; it.Valid(); it.Next() {
 		d := &types.DelegationRecord{}
 		if err := k.cdc.Unmarshal(it.Value(), d); err != nil {
-			it.Close()
+			_ = it.Close() // original unmarshal error takes precedence
 			return nil, err
 		}
 		delegations = append(delegations, d)

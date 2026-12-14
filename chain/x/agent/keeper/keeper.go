@@ -31,7 +31,11 @@ func (k Keeper) Epoch(ctx sdk.Context) uint64 {
 	if err != nil || params.EpochLength <= 0 {
 		return 0
 	}
-	return uint64(ctx.BlockHeight()) / uint64(params.EpochLength)
+	height := ctx.BlockHeight()
+	if height < 0 {
+		return 0
+	}
+	return uint64(height) / uint64(params.EpochLength) // #nosec G115 -- height checked non-negative; EpochLength checked positive above
 }
 
 func (k Keeper) GetParams(ctx sdk.Context) (*types.Params, error) {

@@ -117,7 +117,7 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 	for ; it.Valid(); it.Next() {
 		p := &types.ProviderRecord{}
 		if err := k.cdc.Unmarshal(it.Value(), p); err != nil {
-			it.Close()
+			_ = it.Close() // original unmarshal error takes precedence
 			return nil, err
 		}
 		providers = append(providers, p)
@@ -133,7 +133,7 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 	for ; it.Valid(); it.Next() {
 		s := &types.SettlementRecord{}
 		if err := k.cdc.Unmarshal(it.Value(), s); err != nil {
-			it.Close()
+			_ = it.Close() // original unmarshal error takes precedence
 			return nil, err
 		}
 		settlements = append(settlements, s)

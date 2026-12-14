@@ -69,7 +69,9 @@ func SettlementID(providerID, rightsID, rewardID string, amount int64, nonce uin
 	h.Write([]byte(rightsID))
 	h.Write([]byte(rewardID))
 	var b [8]byte
-	binary.BigEndian.PutUint64(b[:], uint64(amount))
+	// Two's-complement bit pattern: a deterministic encoding, not an
+	// arithmetic conversion. Callers validate amount > 0 before deriving ids.
+	binary.BigEndian.PutUint64(b[:], uint64(amount)) // #nosec G115 -- bit-pattern encoding of a validated amount
 	h.Write(b[:])
 	binary.BigEndian.PutUint64(b[:], nonce)
 	h.Write(b[:])

@@ -90,7 +90,9 @@ func run() error {
 		return err
 	}
 	var height int64
-	fmt.Sscanf(status.Result.SyncInfo.LatestBlockHeight, "%d", &height)
+	if _, err := fmt.Sscanf(status.Result.SyncInfo.LatestBlockHeight, "%d", &height); err != nil {
+		return fmt.Errorf("parse latest height %q: %w", status.Result.SyncInfo.LatestBlockHeight, err)
+	}
 	fmt.Println("latest height:", height)
 
 	var blockResp struct {
@@ -131,7 +133,9 @@ func run() error {
 		}
 		byAddr[v.Address] = raw
 		var p int64
-		fmt.Sscanf(v.VotingPower, "%d", &p)
+		if _, err := fmt.Sscanf(v.VotingPower, "%d", &p); err != nil {
+			return fmt.Errorf("parse voting power %q: %w", v.VotingPower, err)
+		}
 		powerByAddr[v.Address] = p
 		totalPower += p
 	}
@@ -208,7 +212,7 @@ func run() error {
 }
 
 func getJSON(url string, out any) error {
-	resp, err := http.Get(url) //nolint:gosec
+	resp, err := http.Get(url) // #nosec G107 -- url built only from the hardcoded localhost gatewayBase const
 	if err != nil {
 		return err
 	}
@@ -222,7 +226,7 @@ func getJSON(url string, out any) error {
 
 func postJSON(url string, payload any) (map[string]any, error) {
 	bz, _ := json.Marshal(payload)
-	resp, err := http.Post(url, "application/json", bytes.NewReader(bz)) //nolint:gosec
+	resp, err := http.Post(url, "application/json", bytes.NewReader(bz)) // #nosec G107 -- url built only from the hardcoded localhost gatewayBase const
 	if err != nil {
 		return nil, err
 	}

@@ -57,9 +57,10 @@ func DefaultConfig() Config {
 	}
 }
 
-// LoadConfig reads a JSON config file and applies defaults.
+// LoadConfig reads a JSON config file and applies defaults. The path comes
+// from the operator's own CLI flag on their machine; no remote input reaches it.
 func LoadConfig(path string) (*Config, error) {
-	bz, err := os.ReadFile(path)
+	bz, err := os.ReadFile(path) // #nosec G304 -- operator-supplied local config path (CLI flag), not remote input
 	if err != nil {
 		return nil, err
 	}

@@ -3,6 +3,7 @@ package types
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
@@ -116,9 +117,15 @@ func PrefixEndBytes(prefix []byte) []byte {
 }
 
 // AppendField appends a length-prefixed field (uint32 big endian length).
+// It panics if the field cannot be length-prefixed: callers pass bounded
+// protocol fields (ids, hashes, pubkeys), and silently truncating a signed
+// payload would be worse than failing closed.
 func AppendField(dst, field []byte) []byte {
+	if len(field) > math.MaxUint32 {
+		panic("verification: field too large to length-prefix")
+	}
 	var l [4]byte
-	binary.BigEndian.PutUint32(l[:], uint32(len(field)))
+	binary.BigEndian.PutUint32(l[:], uint32(len(field))) // #nosec G115 -- guarded by the MaxUint32 check above
 	dst = append(dst, l[:]...)
 	return append(dst, field...)
 }
@@ -149,7 +156,11 @@ func AttestationBytes(chainID, taskID string, inputHash, verifierPubkey []byte, 
 	msg = AppendField(msg, verifierPubkey)
 	msg = AppendField(msg, []byte(result))
 	msg = AppendField(msg, resultHash)
-	msg = AppendUint64(msg, uint64(height))
+	// Precondition enforced by callers: height > 0 (msg_server rejects
+	// non-positive heights before verifying any signature). The conversion
+	// is the protocol's fixed big-endian signed-height encoding shared with
+	// mobile clients.
+	msg = AppendUint64(msg, uint64(height)) // #nosec G115 -- callers validate height > 0 before signing
 	msg = AppendUint64(msg, nonce)
 	return msg
 }
@@ -160,7 +171,9 @@ func TaskID(taskType string, inputHash []byte, epoch uint64, deadline int64) str
 	msg = AppendField(msg, []byte(taskType))
 	msg = AppendField(msg, inputHash)
 	msg = AppendUint64(msg, epoch)
-	msg = AppendUint64(msg, uint64(deadline))
+	// Precondition enforced by callers: deadline is in the future relative
+	// to the current block height, hence positive (see CreateTask).
+	msg = AppendUint64(msg, uint64(deadline)) // #nosec G115 -- callers validate deadline > current height >= 0
 	return fmt.Sprintf("%x", sum256(msg))
 }
 

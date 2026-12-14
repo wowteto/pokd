@@ -1,6 +1,7 @@
 package types
 
 import (
+	"encoding/binary"
 	"fmt"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -37,9 +38,7 @@ func UsageKey(id string, epoch uint64) []byte {
 	key := append(append([]byte{}, UsageKeyPref...), []byte(id)...)
 	key = append(key, 0x00)
 	var b [8]byte
-	for i := 7; i >= 0; i-- {
-		b[7-i] = byte(epoch >> (uint(i) * 8))
-	}
+	binary.BigEndian.PutUint64(b[:], epoch)
 	return append(key, b[:]...)
 }
 

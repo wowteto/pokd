@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POKD — mainnet readiness (interactive)</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b0e14; --card:#151a24; --line:#263046; --txt:#e6edf3; --mut:#9fb0c3; --bad:#f85149; --warn:#d29922; --ok:#3fb950; --link:#58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--txt); line-height:1.55; }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin-top: 40px; }
+  .sub { color: var(--mut); }
+  .banner { border:1px solid var(--bad); background:#2a1215; border-radius:10px; padding:14px 18px; margin:18px 0; }
+  .banner strong { color: var(--bad); }
+  .card { border:1px solid var(--line); background:var(--card); border-radius:10px; padding:16px 18px; margin:14px 0; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; border:1px solid var(--line); margin-right:6px; }
+  .b-bad { color:var(--bad); border-color:var(--bad); }
+  .b-warn { color:var(--warn); border-color:var(--warn); }
+  .b-ok { color:var(--ok); border-color:var(--ok); }
+  button { background:#212a3a; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 14px; cursor:pointer; font-size:14px; }
+  button:hover { background:#2a364c; }
+  button.active { border-color: var(--link); color: var(--link); }
+  input[type="text"] { background:#0d1117; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 10px; width:min(520px,100%); font-family: ui-monospace, monospace; font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color: var(--mut); font-weight:600; }
+  pre { background:#0d1117; border:1px solid var(--line); border-radius:8px; padding:12px; overflow:auto; font-size:12px; max-height:340px; }
+  a { color: var(--link); }
+  .mut { color: var(--mut); font-size: 13px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:10px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>POKD Sovereign L1</h1>
+  <p class="sub">Beyond tokens. Toward a programmable global economy.</p>
+
+  <div class="banner" role="alert">
+    <strong>Mainnet status: NOT launched.</strong>
+    This page shows the real readiness gates. POKD is pre-alpha on a local
+    devnet today: no public testnet, no mainnet, and no independent security
+    audit has been completed. Do not use it for real economic rights or money.
+  </div>
+
+  <p>
+    <span class="badge b-warn">status: pre-alpha (devnet)</span>
+    <span class="badge b-bad">mainnet: not ready</span>
+    <span class="badge b-warn">public testnet: not deployed</span>
+    <span class="badge b-ok">license: Apache-2.0</span>
+  </p>
+
+  <h2>Interact: test a local devnet node</h2>
+  <div class="card">
+    <p class="mut">Run the included local devnet first
+      (<code>scripts/localnet.ps1 -Action test</code>), then query it here.
+      The value is fetched live from the endpoint you type — nothing is mocked.
+      Browsers may block cross-origin or mixed-content requests; if that
+      happens the exact error is shown below instead of fake data.</p>
+    <div class="row">
+      <label for="base">RPC base URL</label>
+      <input id="base" type="text" value="http://127.0.0.1:26657">
+    </div>
+    <div class="row">
+      <button id="btn-status" type="button">GET /status</button>
+      <button id="btn-health" type="button">GET /health</button>
+      <button id="btn-validators" type="button">GET /validators</button>
+    </div>
+    <pre id="out" aria-live="polite">No query yet.</pre>
+  </div>
+
+  <h2>Mainnet readiness gates</h2>
+  <p class="mut">Filter the checklist. Source of truth:
+    <code>docs/operations/MAINNET_READINESS.md</code> in the repository.</p>
+  <div class="row" id="filters">
+    <button type="button" data-filter="all" class="active">All gates</button>
+    <button type="button" data-filter="BLOCKED">Blocked (external)</button>
+    <button type="button" data-filter="PARTIAL">Partial</button>
+    <button type="button" data-filter="DONE">Done</button>
+    <button type="button" data-filter="NOT STARTED">Not started</button>
+  </div>
+  <div class="card" style="padding:4px 10px">
+    <table>
+      <thead><tr><th style="width:64px">Gate</th><th>Status</th><th style="width:38%">What it means</th></tr></thead>
+      <tbody id="gates"></tbody>
+    </table>
+  </div>
+
+  <h2>Run it yourself</h2>
+  <div class="card">
+    <pre>git clone https://github.com/wowteto/pokd.git
+cd pokd/chain &amp;&amp; go test ./...
+cd .. &amp;&amp; powershell -File scripts/localnet.ps1 -Action test
+powershell -File scripts/localnet.ps1 -Action per-test</pre>
+    <p class="mut">Repository: <a href="https://github.com/wowteto/pokd">github.com/wowteto/pokd</a> ·
+       Whitepaper: <code>whitepaper/POKD_WHITEPAPER_1.0.md</code> ·
+       Security review: <code>docs/security/GOSEC_REPORT.md</code></p>
+  </div>
+
+  <p class="mut">This page is static documentation with a live endpoint tester.
+     It does not custody funds, sign transactions, or connect to any production
+     network.</p>
+</main>
+
+<script>
+"use strict";
+
+// Mirrors docs/operations/MAINNET_READINESS.md (keep in sync manually).
+var GATES = [
+  ["E1","DONE","All modules compile; unit tests pass"],
+  ["E2","DONE","Local 4-validator devnet produces finalized blocks"],
+  ["E3","DONE","Live PER lifecycle on devnet"],
+  ["E4","DONE","Live governance lifecycle on devnet"],
+  ["E5","DONE","Authority runtime validator updates on devnet"],
+  ["E6","DONE","Home Node registers and is queryable"],
+  ["E7","PARTIAL","Vulnerability scan: x/net fixed; stdlib advisories need Go >= 1.27.5; 1 unfixable upstream advisory tracked"],
+  ["E8","DONE","CI: build/vet/test/gofmt/govulncheck/gosec"],
+  ["E9","NOT STARTED","Reproducible release builds + checksums"],
+  ["E10","PARTIAL","State export exists; upgrade rehearsal missing"],
+  ["E11","PARTIAL","Property tests exist; fuzzing harness missing"],
+  ["E12","NOT STARTED","Load/soak measurements (none claimed)"],
+  ["S1","BLOCKED","Independent security audit — requires an external auditor; not self-certified"],
+  ["S2","NOT STARTED","Audit findings fixed and re-tested (follows S1)"],
+  ["S3","DONE","Threat models current"],
+  ["S4","DONE","Secret scanning + key hygiene"],
+  ["S5","DONE","Incident response runbook"],
+  ["S6","PARTIAL","Disclosure policy exists; public channel pending"],
+  ["C1","BLOCKED","Multi-party authority keys — requires a real key ceremony"],
+  ["C2","BLOCKED","Independent validator operators — requires external participants"],
+  ["C3","NOT STARTED","Public testnet with monitoring (local devnet only today)"],
+  ["C4","DONE","Validator admission process published"],
+  ["C5","DONE","Honest decentralization statement (permissioned set)"],
+  ["C6","NOT STARTED","Equivocation evidence handling in x/authority"],
+  ["M1","DONE","Android verifier sources + APK build"],
+  ["M2","DONE","JVM tests: canonical bytes, vote sign bytes, commit verification"],
+  ["M3","BLOCKED","Real device/emulator end-to-end — needs hypervisor or hardware"],
+  ["M4","PARTIAL","Device signs attestations; in-app tx encoding not fully wired"],
+  ["M5","BLOCKED","Offline/recovery device tests (needs M3)"],
+  ["L1","DONE","License: Apache-2.0"],
+  ["L2","BLOCKED","PER legal classification — requires counsel"],
+  ["L3","NOT STARTED","Regulated-profile activation policy (deliberately disabled)"],
+  ["L4","NOT STARTED","PER-M marketplace activation (code gate keeps transfers disabled)"],
+  ["L5","BLOCKED","Real customer / payment provider — external parties only"],
+  ["L6","BLOCKED","Tax/accounting treatment — counsel/accountant required"]
+];
+
+function badgeClass(status) {
+  if (status === "DONE") return "b-ok";
+  if (status === "BLOCKED" || status === "NOT STARTED") return "b-bad";
+  return "b-warn";
+}
+
+function renderGates(filter) {
+  var tbody = document.getElementById("gates");
+  tbody.textContent = "";
+  GATES.forEach(function (g) {
+    if (filter !== "all" && g[1] !== filter) return;
+    var tr = document.createElement("tr");
+    var tdId = document.createElement("td"); tdId.textContent = g[0];
+    var tdSt = document.createElement("td");
+    var span = document.createElement("span");
+    span.className = "badge " + badgeClass(g[1]);
+    span.textContent = g[1];
+    tdSt.appendChild(span);
+    var tdDesc = document.createElement("td"); tdDesc.textContent = g[2];
+    tr.appendChild(tdId); tr.appendChild(tdSt); tr.appendChild(tdDesc);
+    tbody.appendChild(tr);
+  });
+}
+
+document.getElementById("filters").addEventListener("click", function (ev) {
+  var btn = ev.target.closest("button[data-filter]");
+  if (!btn) return;
+  var buttons = document.querySelectorAll("#filters button");
+  buttons.forEach(function (b) { b.classList.remove("active"); });
+  btn.classList.add("active");
+  renderGates(btn.getAttribute("data-filter"));
+});
+renderGates("all");
+
+var out = document.getElementById("out");
+function show(text) { out.textContent = text; }
+
+async function queryPath(path) {
+  var base = document.getElementById("base").value.trim().replace(/\/+$/, "");
+  if (!base) { show("Enter an RPC base URL first."); return; }
+  show("GET " + base + path + " ...");
+  try {
+    var resp = await fetch(base + path, { headers: { "Accept": "application/json" } });
+    var text = await resp.text();
+    var pretty = text;
+    try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* keep raw */ }
+    show("HTTP " + resp.status + " " + resp.statusText + "\n" + pretty.slice(0, 8000));
+  } catch (err) {
+    show("Request failed: " + err.message + "\n" +
+      "Likely causes: no devnet node is running at that URL, or the browser blocked " +
+      "the cross-origin/mixed-content request. Run scripts/localnet.ps1 -Action test locally " +
+      "and try again, or query the node directly with curl.");
+  }
+}
+
+document.getElementById("btn-status").addEventListener("click", function () { queryPath("/status"); });
+document.getElementById("btn-health").addEventListener("click", function () { queryPath("/health"); });
+document.getElementById("btn-validators").addEventListener("click", function () { queryPath("/validators"); });
+</script>
+</body>
+</html>

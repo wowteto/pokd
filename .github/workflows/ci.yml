@@ -48,6 +48,26 @@ jobs:
             exit 1
           fi
 
+  gosec:
+    name: gosec (hand-written Go)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+      - name: Install gosec
+        run: go install github.com/securego/gosec/v2/cmd/gosec@latest
+      - name: Scan chain hand-written code
+        working-directory: chain
+        run: gosec -exclude-generated ./app/... ./cmd/... ./x/...
+      - name: Scan remaining Go modules
+        run: |
+          for m in per sdk/go services/settlement-adapters node/home; do
+            echo "== $m =="
+            (cd "$m" && gosec -exclude-generated ./...)
+          done
+
   typescript-sdk:
     name: TypeScript SDK
     runs-on: ubuntu-latest
