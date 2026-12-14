@@ -11,11 +11,11 @@ import "context"
 type PaymentStatus string
 
 const (
-	StatusPending     PaymentStatus = "pending"
-	StatusProcessing  PaymentStatus = "processing"
-	StatusSucceeded   PaymentStatus = "succeeded"
-	StatusFailed      PaymentStatus = "failed"
-	StatusRefunded    PaymentStatus = "refunded"
+	StatusPending    PaymentStatus = "pending"
+	StatusProcessing PaymentStatus = "processing"
+	StatusSucceeded  PaymentStatus = "succeeded"
+	StatusFailed     PaymentStatus = "failed"
+	StatusRefunded   PaymentStatus = "refunded"
 )
 
 // PaymentRequest is an idempotent request to execute an external payment.
@@ -28,8 +28,8 @@ type PaymentRequest struct {
 	PayerRef string
 	PayeeRef string
 	// Amount is in minor currency units.
-	Amount    int64
-	Currency  string
+	Amount   int64
+	Currency string
 	// MetadataHash binds the payment to the off-chain agreement hash.
 	MetadataHash []byte
 }

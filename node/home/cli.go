@@ -108,4 +108,3 @@ func formatHeight(height string) int64 {
 	}
 	return h
 }
-

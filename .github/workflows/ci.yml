@@ -78,7 +78,7 @@ jobs:
           node-version: "22"
       - name: Test
         working-directory: sdk/typescript
-        run: node --test test/
+        run: node --test test/*.test.js
 
   vulncheck:
     name: govulncheck
@@ -96,4 +96,18 @@ jobs:
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - name: Scan
         working-directory: ${{ matrix.module }}
-        run: govulncheck ./...
+        run: |
+          govulncheck ./... > vulncheck.txt 2>&1 || true
+          cat vulncheck.txt
+          ids=$(grep -oE 'GO-[0-9]+-[0-9]+' vulncheck.txt | sort -u || true)
+          if [ -z "$ids" ]; then
+            echo "No vulnerabilities found."
+            exit 0
+          fi
+          if [ "$ids" = "GO-2026-5932" ]; then
+            echo "Only the known unfixable upstream advisory GO-2026-5932 remains (golang.org/x/crypto/openpgp via the Cosmos SDK keyring; no fix exists). Tracked in docs/security/GOVULNCHECK_REPORT.md. Any additional advisory will fail this job."
+            exit 0
+          fi
+          echo "Unexpected vulnerabilities found:"
+          echo "$ids"
+          exit 1

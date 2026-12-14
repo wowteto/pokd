@@ -44,16 +44,16 @@ type Config struct {
 // DefaultConfig returns a devnet-oriented default configuration.
 func DefaultConfig() Config {
 	return Config{
-		CLIPath:   "pokdd",
-		ChainID:   "pokd-localnet-1",
-		Node:      "tcp://127.0.0.1:26657",
-		Keyring:   "test",
-		RPCURL:    "http://127.0.0.1:26657",
-		Listen:    "127.0.0.1:9099",
-		NodeType:  "home",
-		Services:  []string{"rpc", "availability"},
-		Region:    "local",
-		Account:   "validator",
+		CLIPath:  "pokdd",
+		ChainID:  "pokd-localnet-1",
+		Node:     "tcp://127.0.0.1:26657",
+		Keyring:  "test",
+		RPCURL:   "http://127.0.0.1:26657",
+		Listen:   "127.0.0.1:9099",
+		NodeType: "home",
+		Services: []string{"rpc", "availability"},
+		Region:   "local",
+		Account:  "validator",
 	}
 }
 
@@ -116,4 +116,3 @@ func (c *Config) NodeTypeOrHome() string {
 	}
 	return c.NodeType
 }
-

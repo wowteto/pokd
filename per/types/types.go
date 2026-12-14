@@ -173,11 +173,11 @@ const (
 
 // Classifications (3.0). Empty means legacy/unclassified (treated as 1.0).
 const (
-	ClassificationNetwork  = "PER-N"
-	ClassificationService  = "PER-S"
-	ClassificationProject  = "PER-P"
+	ClassificationNetwork    = "PER-N"
+	ClassificationService    = "PER-S"
+	ClassificationProject    = "PER-P"
 	ClassificationGovernance = "PER-G"
-	ClassificationMarket   = "PER-M"
+	ClassificationMarket     = "PER-M"
 )
 
 // RightsDefinition is the canonical off-chain rights document. Its deterministic
@@ -186,35 +186,35 @@ const (
 // Schema 2.0 fields are all omitempty: a definition that leaves them empty
 // encodes byte-identically to schema 1.0, preserving existing rights ids.
 type RightsDefinition struct {
-	Protocol        string                 `cbor:"protocol"`
-	SchemaVersion   string                 `cbor:"schema_version,omitempty"`
-	Issuer          string                 `cbor:"issuer"`
-	Holder          HolderRef              `cbor:"holder"`
-	Classification  string                 `cbor:"classification,omitempty"`
-	Category        Category               `cbor:"category"`
-	Profile         Profile                `cbor:"profile"`
-	ProjectID       string                 `cbor:"project_id,omitempty"`
-	EntitlementType string                 `cbor:"entitlement_type,omitempty"`
-	EligibilityPolicy string               `cbor:"eligibility_policy,omitempty"`
-	IssuancePolicy  string                 `cbor:"issuance_policy,omitempty"`
-	SupplyPolicy    string                 `cbor:"supply_policy,omitempty"`
-	ExercisePolicy  string                 `cbor:"exercise_policy,omitempty"`
-	LegalClassification string             `cbor:"legal_classification,omitempty"`
-	FundingSourceRef string                `cbor:"funding_source,omitempty"`
-	PaymentFormulaHash []byte              `cbor:"payment_formula,omitempty"`
-	DisputeResolution string               `cbor:"dispute_resolution,omitempty"`
-	MetadataCommitment []byte              `cbor:"metadata_commitment,omitempty"`
-	Evidence        []EvidenceRef          `cbor:"evidence,omitempty"`
-	Conditions      []Condition            `cbor:"conditions,omitempty"`
-	Permissions     []Permission           `cbor:"permissions"`
-	EffectiveFrom   int64                  `cbor:"effective_from"`
-	ExpiresAt       *int64                 `cbor:"expires_at,omitempty"`
-	Transferability TransferabilityPolicy  `cbor:"transferability"`
-	Delegation      DelegationPolicy       `cbor:"delegation"`
-	Revocation      RevocationPolicy       `cbor:"revocation"`
-	Jurisdiction    Jurisdiction           `cbor:"jurisdiction"`
-	LegalDocument   LegalDocumentRef       `cbor:"legal_document"`
-	Settlement      SettlementRequirements `cbor:"settlement"`
-	Approvals       []ApprovalRule         `cbor:"approvals,omitempty"`
-	Extensions      map[string]string      `cbor:"extensions,omitempty"`
+	Protocol            string                 `cbor:"protocol"`
+	SchemaVersion       string                 `cbor:"schema_version,omitempty"`
+	Issuer              string                 `cbor:"issuer"`
+	Holder              HolderRef              `cbor:"holder"`
+	Classification      string                 `cbor:"classification,omitempty"`
+	Category            Category               `cbor:"category"`
+	Profile             Profile                `cbor:"profile"`
+	ProjectID           string                 `cbor:"project_id,omitempty"`
+	EntitlementType     string                 `cbor:"entitlement_type,omitempty"`
+	EligibilityPolicy   string                 `cbor:"eligibility_policy,omitempty"`
+	IssuancePolicy      string                 `cbor:"issuance_policy,omitempty"`
+	SupplyPolicy        string                 `cbor:"supply_policy,omitempty"`
+	ExercisePolicy      string                 `cbor:"exercise_policy,omitempty"`
+	LegalClassification string                 `cbor:"legal_classification,omitempty"`
+	FundingSourceRef    string                 `cbor:"funding_source,omitempty"`
+	PaymentFormulaHash  []byte                 `cbor:"payment_formula,omitempty"`
+	DisputeResolution   string                 `cbor:"dispute_resolution,omitempty"`
+	MetadataCommitment  []byte                 `cbor:"metadata_commitment,omitempty"`
+	Evidence            []EvidenceRef          `cbor:"evidence,omitempty"`
+	Conditions          []Condition            `cbor:"conditions,omitempty"`
+	Permissions         []Permission           `cbor:"permissions"`
+	EffectiveFrom       int64                  `cbor:"effective_from"`
+	ExpiresAt           *int64                 `cbor:"expires_at,omitempty"`
+	Transferability     TransferabilityPolicy  `cbor:"transferability"`
+	Delegation          DelegationPolicy       `cbor:"delegation"`
+	Revocation          RevocationPolicy       `cbor:"revocation"`
+	Jurisdiction        Jurisdiction           `cbor:"jurisdiction"`
+	LegalDocument       LegalDocumentRef       `cbor:"legal_document"`
+	Settlement          SettlementRequirements `cbor:"settlement"`
+	Approvals           []ApprovalRule         `cbor:"approvals,omitempty"`
+	Extensions          map[string]string      `cbor:"extensions,omitempty"`
 }

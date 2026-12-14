@@ -22,6 +22,10 @@ Remaining findings:
 | GO-2026-7037 | net/http (stdlib) | Fixed in go1.27.5 | Same |
 | GO-2026-5932 | golang.org/x/crypto/openpgp | No fix (unmaintained) | Transitive via the SDK keyring/Ledger path; no direct POKD use. Track upstream; do not use openpgp features. |
 
-CI runs govulncheck with the latest stable Go, so stdlib findings resolve
-automatically once a patched toolchain is current. A clean scan is required
-before any mainnet claim (see docs/operations/MAINNET_READINESS.md E7).
+CI runs govulncheck with the latest stable Go. Verified on GitHub Actions
+(run 49228525424): with the stable toolchain the six stdlib advisories are
+gone, and the only remaining advisory in `chain` is GO-2026-5932
+(`x/crypto/openpgp`, no fix exists, transitive via the SDK keyring; POKD code
+does not use openpgp). The CI job therefore passes only while GO-2026-5932 is
+the sole finding and fails on any additional advisory. A fully clean scan is
+still required before any mainnet claim (see MAINNET_READINESS.md E7).
