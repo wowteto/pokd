@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package pokd.agent.v1;
+
+import "pokd/agent/v1/agent.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/agent/types";
+
+// Query serves agent authorization state.
+service Query {
+  rpc Agent(QueryAgentRequest) returns (QueryAgentResponse);
+  rpc Delegation(QueryDelegationRequest) returns (QueryDelegationResponse);
+  rpc AuditByAgent(QueryAuditByAgentRequest) returns (QueryAuditByAgentResponse);
+  rpc ApprovalsByDelegation(QueryApprovalsByDelegationRequest) returns (QueryApprovalsByDelegationResponse);
+}
+
+message QueryAgentRequest {
+  string agent_did = 1;
+}
+message QueryAgentResponse {
+  AgentRecord agent = 1;
+}
+
+message QueryDelegationRequest {
+  string delegation_id = 1;
+}
+message QueryDelegationResponse {
+  DelegationRecord delegation = 1;
+}
+
+message QueryAuditByAgentRequest {
+  string agent_did = 1;
+}
+message QueryAuditByAgentResponse {
+  repeated AuditRecord audit = 1;
+}
+
+message QueryApprovalsByDelegationRequest {
+  string delegation_id = 1;
+}
+message QueryApprovalsByDelegationResponse {
+  repeated ApprovalRecord approvals = 1;
+}

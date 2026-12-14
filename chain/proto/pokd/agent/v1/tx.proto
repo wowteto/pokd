@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package pokd.agent.v1;
+
+import "cosmos/msg/v1/msg.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/agent/types";
+
+// Msg defines agent authorization messages.
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  rpc RegisterAgent(MsgRegisterAgent) returns (MsgRegisterAgentResponse);
+  rpc CreateDelegation(MsgCreateDelegation) returns (MsgCreateDelegationResponse);
+  rpc RevokeDelegation(MsgRevokeDelegation) returns (MsgRevokeDelegationResponse);
+  rpc RequestApproval(MsgRequestApproval) returns (MsgRequestApprovalResponse);
+  rpc DecideApproval(MsgDecideApproval) returns (MsgDecideApprovalResponse);
+  rpc ExecuteAction(MsgExecuteAction) returns (MsgExecuteActionResponse);
+}
+
+message MsgRegisterAgent {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string agent_did = 2;
+  string principal_did = 3;
+}
+message MsgRegisterAgentResponse {}
+
+message MsgCreateDelegation {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string delegation_id = 2;
+  string principal_did = 3;
+  string agent_did = 4;
+  repeated string allowed_ops = 5;
+  repeated string allowed_counterparties = 6;
+  int64 max_amount_per_tx = 7;
+  int64 max_amount_per_epoch = 8;
+  uint64 max_ops_per_epoch = 9;
+  int64 expires_at_height = 10;
+  bool allow_redelegate = 11;
+  int64 approval_threshold = 12;
+  string parent_delegation_id = 13;
+}
+message MsgCreateDelegationResponse {}
+
+message MsgRevokeDelegation {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string delegation_id = 2;
+}
+message MsgRevokeDelegationResponse {}
+
+message MsgRequestApproval {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string approval_id = 2;
+  string delegation_id = 3;
+  string op = 4;
+  string counterparty = 5;
+  int64 amount = 6;
+}
+message MsgRequestApprovalResponse {}
+
+message MsgDecideApproval {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string approval_id = 2;
+  bool approved = 3;
+}
+message MsgDecideApprovalResponse {}
+
+message MsgExecuteAction {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string action_id = 2;
+  string delegation_id = 3;
+  string op = 4;
+  string counterparty = 5;
+  int64 amount = 6;
+}
+message MsgExecuteActionResponse {}

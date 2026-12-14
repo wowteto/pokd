@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package pokd.identity.v1;
+
+import "cosmos/msg/v1/msg.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/identity/types";
+
+// Msg defines identity registry messages (authority-administered).
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  rpc RegisterIssuer(MsgRegisterIssuer) returns (MsgRegisterIssuerResponse);
+  rpc UpdateIssuerStatus(MsgUpdateIssuerStatus) returns (MsgUpdateIssuerStatusResponse);
+  rpc RegisterParty(MsgRegisterParty) returns (MsgRegisterPartyResponse);
+}
+
+message MsgRegisterIssuer {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string did = 2;
+  string name = 3;
+  string jurisdiction = 4;
+  repeated string profiles = 5;
+  repeated string controller_addresses = 6;
+  bytes legal_doc_hash = 7;
+}
+message MsgRegisterIssuerResponse {}
+
+message MsgUpdateIssuerStatus {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string did = 2;
+  string status = 3;
+}
+message MsgUpdateIssuerStatusResponse {}
+
+message MsgRegisterParty {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string did = 2;
+  repeated string controller_addresses = 3;
+}
+message MsgRegisterPartyResponse {}

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>POKD Explorer (devnet)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 56rem; padding: 0 1rem; }
+    h1 { font-size: 1.4rem; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+    table { border-collapse: collapse; width: 100%; }
+    td, th { border-bottom: 1px solid #eee; padding: 0.35rem 0.5rem; text-align: left; font-size: 0.9rem; }
+    code { font-size: 0.85rem; }
+    .err { color: #b00020; }
+    input { padding: 0.35rem; }
+    button { padding: 0.35rem 0.8rem; }
+  </style>
+</head>
+<body>
+  <h1>POKD Explorer</h1>
+  <p>Devnet inspection UI. Talks directly to a node's CometBFT RPC (default
+     <code>http://localhost:26657</code>). Testnet only — no monetary value.</p>
+
+  <label>RPC URL <input id="rpc" value="http://localhost:26657" size="32" /></label>
+  <button id="refresh">Refresh</button>
+  <p id="error" class="err"></p>
+
+  <div class="card">
+    <h2>Network</h2>
+    <div id="status">Loading…</div>
+  </div>
+
+  <div class="card">
+    <h2>Validators</h2>
+    <div id="validators">Loading…</div>
+  </div>
+
+  <div class="card">
+    <h2>Block</h2>
+    <label>Height <input id="height" type="number" min="1" placeholder="latest" /></label>
+    <button id="loadBlock">Load</button>
+    <pre id="block"></pre>
+  </div>
+
+  <div class="card">
+    <h2>Transaction by hash</h2>
+    <label>Hash <input id="txhash" size="48" placeholder="hex hash" /></label>
+    <button id="loadTx">Load</button>
+    <pre id="tx"></pre>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

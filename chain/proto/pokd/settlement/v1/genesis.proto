@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package pokd.settlement.v1;
+
+import "pokd/settlement/v1/settlement.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/settlement/types";
+
+// GenesisState is the initial settlement state.
+message GenesisState {
+  Params params = 1;
+  repeated ProviderRecord providers = 2;
+  repeated SettlementRecord settlements = 3;
+}

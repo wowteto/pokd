@@ -1,0 +1,116 @@
+syntax = "proto3";
+
+package pokd.nodecapital.v1;
+
+option go_package = "github.com/pokd/pokd/chain/x/nodecapital/types";
+
+// NodeRecord is a registered infrastructure node.
+message NodeRecord {
+  string node_id = 1;
+  string operator_did = 2;
+  // node_type is mobile, home, validator or edge.
+  string node_type = 3;
+  // status is active, suspended or exited.
+  string status = 4;
+  repeated string services = 5;
+  string region = 6;
+  string controller_address = 7;
+  int64 registered_height = 8;
+}
+
+// ProjectRecord is a disclosed node infrastructure project.
+// Documents stay off-chain; hashes are commitments.
+message ProjectRecord {
+  string project_id = 1;
+  string operator_did = 2;
+  string node_id = 3;
+  string node_type = 4;
+  bytes title_hash = 5;
+  bytes equipment_hash = 6;
+  int64 budget_amount = 7;
+  string currency = 8;
+  bytes use_of_funds_hash = 9;
+  bytes operations_plan_hash = 10;
+  bytes service_capacity_hash = 11;
+  bytes customer_proof_hash = 12;
+  bytes operating_cost_hash = 13;
+  bytes risk_disclosure_hash = 14;
+  bytes exit_terms_hash = 15;
+  // support_types is a subset of ["A","B","C","D"].
+  repeated string support_types = 16;
+  bytes legal_review_hash = 17;
+  string status = 18;
+  int64 created_at = 19;
+}
+
+// SupportIntentRecord records non-custodial support intent.
+message SupportIntentRecord {
+  string intent_id = 1;
+  string project_id = 2;
+  string supporter_did = 3;
+  string support_type = 4;
+  int64 amount = 5;
+  string currency = 6;
+  string status = 7;
+  bytes terms_hash = 8;
+  int64 created_at = 9;
+}
+
+// OrderRecord is a customer service order bound to a node and budget.
+message OrderRecord {
+  string order_id = 1;
+  string customer_did = 2;
+  string node_id = 3;
+  string service_type = 4;
+  string budget_id = 5;
+  int64 amount = 6;
+  string currency = 7;
+  // state: open, accepted, completed, customer_accepted, revenue_recorded, cancelled
+  string state = 8;
+  string proof_id = 9;
+  string revenue_id = 10;
+  int64 created_at = 11;
+  int64 updated_at = 12;
+}
+
+// RevenueRecord is a ledger entry. It does not represent custody of funds.
+message RevenueRecord {
+  string revenue_id = 1;
+  string order_id = 2;
+  string node_id = 3;
+  int64 gross_amount = 4;
+  int64 operating_cost = 5;
+  int64 reserve = 6;
+  int64 distributable_profit = 7;
+  int64 operator_share = 8;
+  uint32 operator_bps = 9;
+  int64 backer_share = 10;
+  uint32 backer_bps = 11;
+  string currency = 12;
+  // state: recorded, settled
+  string state = 13;
+  string settlement_id = 14;
+  int64 created_at = 15;
+  int64 settled_at = 16;
+  // tax_amount is taxes/obligations withheld before distributable profit.
+  int64 tax_amount = 17;
+}
+
+// PerformanceRecord holds authority-recorded quality metrics (bps unless noted).
+message PerformanceRecord {
+  string node_id = 1;
+  uint32 uptime_bps = 2;
+  int64 latency_ms = 3;
+  uint32 accuracy_bps = 4;
+  uint32 task_completion_bps = 5;
+  uint32 security_bps = 6;
+  uint32 reliability_bps = 7;
+  uint32 cost_efficiency_bps = 8;
+  uint64 disputes_count = 9;
+  int64 updated_at = 10;
+}
+
+// Params are nodecapital module parameters.
+message Params {
+  string authority = 1;
+}

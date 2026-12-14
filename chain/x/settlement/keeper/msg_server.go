@@ -1,0 +1,257 @@
+package keeper
+
+import (
+	"context"
+
+	errorsmod "cosmossdk.io/errors"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+
+	"github.com/pokd/pokd/chain/x/settlement/types"
+)
+
+type msgServer struct {
+	Keeper
+}
+
+// NewMsgServerImpl returns the settlement message server.
+func NewMsgServerImpl(k Keeper) types.MsgServer {
+	return &msgServer{Keeper: k}
+}
+
+var _ types.MsgServer = (*msgServer)(nil)
+
+func (m msgServer) RegisterProvider(ctx context.Context, msg *types.MsgRegisterProvider) (*types.MsgRegisterProviderResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
+		return nil, err
+	}
+	record := &types.ProviderRecord{
+		ProviderId:    msg.ProviderId,
+		Name:          msg.Name,
+		SignerAddress: msg.SignerAddress,
+		Status:        types.ProviderActive,
+		AdapterKind:   msg.AdapterKind,
+	}
+	if err := record.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	if _, found, err := m.GetProvider(ctxSDK, record.ProviderId); err != nil {
+		return nil, err
+	} else if found {
+		return nil, errorsmod.Wrapf(types.ErrDuplicate, "%s", record.ProviderId)
+	}
+	if err := m.setProvider(ctxSDK, record); err != nil {
+		return nil, err
+	}
+	return &types.MsgRegisterProviderResponse{}, nil
+}
+
+func (m msgServer) UpdateProviderStatus(ctx context.Context, msg *types.MsgUpdateProviderStatus) (*types.MsgUpdateProviderStatusResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
+		return nil, err
+	}
+	switch msg.Status {
+	case types.ProviderActive, types.ProviderSuspended, types.ProviderRevoked:
+	default:
+		return nil, errorsmod.Wrap(types.ErrInvalid, "invalid provider status")
+	}
+	provider, found, err := m.GetProvider(ctxSDK, msg.ProviderId)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errorsmod.Wrapf(types.ErrNotFound, "%s", msg.ProviderId)
+	}
+	provider.Status = msg.Status
+	if err := m.setProvider(ctxSDK, provider); err != nil {
+		return nil, err
+	}
+	return &types.MsgUpdateProviderStatusResponse{}, nil
+}
+
+func (m msgServer) CreateSettlement(ctx context.Context, msg *types.MsgCreateSettlement) (*types.MsgCreateSettlementResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	provider, found, err := m.GetProvider(ctxSDK, msg.ProviderId)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errorsmod.Wrapf(types.ErrNotFound, "provider %s", msg.ProviderId)
+	}
+	if provider.Status != types.ProviderActive {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "provider is not active")
+	}
+	params, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Signer != params.Authority && msg.Signer != provider.SignerAddress {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only authority or the provider may create a settlement")
+	}
+	if msg.Amount <= 0 || msg.Currency == "" || msg.PayerRef == "" || msg.PayeeRef == "" {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "amount, currency, payer and payee are required")
+	}
+	if msg.RightsId == "" && msg.RewardId == "" {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "rights_id or reward_id is required")
+	}
+
+	nonce := uint64(ctxSDK.BlockHeight())
+	id := types.SettlementID(msg.ProviderId, msg.RightsId, msg.RewardId, msg.Amount, nonce)
+	for {
+		if _, exists, err := m.GetSettlement(ctxSDK, id); err != nil {
+			return nil, err
+		} else if !exists {
+			break
+		}
+		nonce++
+		id = types.SettlementID(msg.ProviderId, msg.RightsId, msg.RewardId, msg.Amount, nonce)
+	}
+
+	record := &types.SettlementRecord{
+		SettlementId: id,
+		RightsId:     msg.RightsId,
+		RewardId:     msg.RewardId,
+		PayerRef:     msg.PayerRef,
+		PayeeRef:     msg.PayeeRef,
+		Amount:       msg.Amount,
+		Currency:     msg.Currency,
+		ProviderId:   msg.ProviderId,
+		Status:       types.SettlementPending,
+		CreatedAt:    ctxSDK.BlockTime().Unix(),
+		UpdatedAt:    ctxSDK.BlockTime().Unix(),
+	}
+	if err := m.setSettlement(ctxSDK, record); err != nil {
+		return nil, err
+	}
+	return &types.MsgCreateSettlementResponse{SettlementId: id}, nil
+}
+
+func (m msgServer) SubmitConfirmation(ctx context.Context, msg *types.MsgSubmitConfirmation) (*types.MsgSubmitConfirmationResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	record, provider, err := m.load(ctxSDK, msg.SettlementId)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Signer != provider.SignerAddress {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only the provider signer may confirm")
+	}
+	if record.Status != types.SettlementPending {
+		return nil, errorsmod.Wrapf(types.ErrState, "cannot confirm from %s", record.Status)
+	}
+	if msg.ProviderRef == "" || len(msg.ConfirmationHash) != 32 {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "provider_ref and 32-byte confirmation_hash are required")
+	}
+	record.ProviderRef = msg.ProviderRef
+	record.ConfirmationHash = msg.ConfirmationHash
+	record.Status = types.SettlementSettled
+	record.ConfirmHeight = ctxSDK.BlockHeight()
+	record.UpdatedAt = ctxSDK.BlockTime().Unix()
+	if err := m.setSettlement(ctxSDK, record); err != nil {
+		return nil, err
+	}
+	emit(ctxSDK, "settlement_settled",
+		sdk.NewAttribute("settlement_id", record.SettlementId),
+		sdk.NewAttribute("provider_id", record.ProviderId),
+	)
+	return &types.MsgSubmitConfirmationResponse{}, nil
+}
+
+func (m msgServer) SubmitFailure(ctx context.Context, msg *types.MsgSubmitFailure) (*types.MsgSubmitFailureResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	record, provider, err := m.load(ctxSDK, msg.SettlementId)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Signer != provider.SignerAddress {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only the provider signer may report failure")
+	}
+	if record.Status != types.SettlementPending {
+		return nil, errorsmod.Wrapf(types.ErrState, "cannot fail from %s", record.Status)
+	}
+	if len(msg.FailureReasonHash) != 32 {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "failure_reason_hash must be 32 bytes")
+	}
+	record.FailureReasonHash = msg.FailureReasonHash
+	record.Status = types.SettlementFailed
+	record.UpdatedAt = ctxSDK.BlockTime().Unix()
+	return &types.MsgSubmitFailureResponse{}, m.setSettlement(ctxSDK, record)
+}
+
+func (m msgServer) OpenDispute(ctx context.Context, msg *types.MsgOpenDispute) (*types.MsgOpenDisputeResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	record, _, err := m.load(ctxSDK, msg.SettlementId)
+	if err != nil {
+		return nil, err
+	}
+	if msg.DisputeRefHash == "" {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "dispute_ref_hash is required")
+	}
+	if record.Status == types.SettlementDisputed {
+		return nil, errorsmod.Wrap(types.ErrState, "already disputed")
+	}
+	record.Status = types.SettlementDisputed
+	record.DisputeRefHash = msg.DisputeRefHash
+	record.UpdatedAt = ctxSDK.BlockTime().Unix()
+	if err := m.setSettlement(ctxSDK, record); err != nil {
+		return nil, err
+	}
+	return &types.MsgOpenDisputeResponse{}, nil
+}
+
+func (m msgServer) Reconcile(ctx context.Context, msg *types.MsgReconcile) (*types.MsgReconcileResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
+		return nil, err
+	}
+	record, _, err := m.load(ctxSDK, msg.SettlementId)
+	if err != nil {
+		return nil, err
+	}
+	if record.Status != types.SettlementSettled {
+		return nil, errorsmod.Wrapf(types.ErrState, "only settled payments can be reconciled, got %s", record.Status)
+	}
+	if msg.ReconciliationRef == "" {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "reconciliation_ref is required")
+	}
+	record.Reconciled = true
+	record.ReconciliationRef = msg.ReconciliationRef
+	record.UpdatedAt = ctxSDK.BlockTime().Unix()
+	if err := m.setSettlement(ctxSDK, record); err != nil {
+		return nil, err
+	}
+	return &types.MsgReconcileResponse{}, nil
+}
+
+func (m msgServer) load(ctx sdk.Context, settlementID string) (*types.SettlementRecord, *types.ProviderRecord, error) {
+	record, found, err := m.GetSettlement(ctx, settlementID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !found {
+		return nil, nil, errorsmod.Wrapf(types.ErrNotFound, "%s", settlementID)
+	}
+	provider, found, err := m.GetProvider(ctx, record.ProviderId)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !found {
+		return nil, nil, errorsmod.Wrapf(types.ErrNotFound, "provider %s", record.ProviderId)
+	}
+	return record, provider, nil
+}
+
+func (m msgServer) checkAuthority(ctx sdk.Context, signer string) error {
+	params, err := m.GetParams(ctx)
+	if err != nil {
+		return err
+	}
+	if signer != params.Authority {
+		return errorsmod.Wrapf(types.ErrUnauthorized, "expected %s", params.Authority)
+	}
+	return nil
+}
+
+func emit(ctx sdk.Context, eventType string, attrs ...sdk.Attribute) {
+	ctx.EventManager().EmitEvent(sdk.NewEvent(eventType, attrs...))
+}

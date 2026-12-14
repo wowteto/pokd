@@ -1,0 +1,99 @@
+syntax = "proto3";
+
+package pokd.governance.v1;
+
+import "cosmos/msg/v1/msg.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/governance/types";
+
+// Msg defines pluralistic governance messages.
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  rpc CreateBody(MsgCreateBody) returns (MsgCreateBodyResponse);
+  rpc AddMember(MsgAddMember) returns (MsgAddMemberResponse);
+  rpc UpdateMemberStatus(MsgUpdateMemberStatus) returns (MsgUpdateMemberStatusResponse);
+  rpc SubmitProposal(MsgSubmitProposal) returns (MsgSubmitProposalResponse);
+  rpc Vote(MsgVote) returns (MsgVoteResponse);
+  rpc ExecuteProposal(MsgExecuteProposal) returns (MsgExecuteProposalResponse);
+  rpc EmergencySuspend(MsgEmergencySuspend) returns (MsgEmergencySuspendResponse);
+  rpc RatifyEmergency(MsgRatifyEmergency) returns (MsgRatifyEmergencyResponse);
+}
+
+message MsgCreateBody {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string body_id = 2;
+  string name = 3;
+  string mandate = 4;
+  uint32 quorum_bps = 5;
+  uint32 threshold_bps = 6;
+}
+message MsgCreateBodyResponse {}
+
+message MsgAddMember {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string did = 2;
+  string body_id = 3;
+  string controller_address = 4;
+  bytes conflict_disclosure_hash = 5;
+}
+message MsgAddMemberResponse {}
+
+message MsgUpdateMemberStatus {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string did = 2;
+  string body_id = 3;
+  string status = 4;
+}
+message MsgUpdateMemberStatusResponse {}
+
+message MsgSubmitProposal {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string proposal_id = 2;
+  string body_id = 3;
+  string kind = 4;
+  bytes title_hash = 5;
+  bytes description_hash = 6;
+  string action_type = 7;
+  bytes action_payload = 8;
+  bytes conflict_disclosure_hash = 9;
+}
+message MsgSubmitProposalResponse {}
+
+message MsgVote {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string proposal_id = 2;
+  string vote = 3;
+  bytes reason_hash = 4;
+}
+message MsgVoteResponse {}
+
+message MsgExecuteProposal {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string proposal_id = 2;
+}
+message MsgExecuteProposalResponse {}
+
+message MsgEmergencySuspend {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string proposal_id = 2;
+  string action_type = 3;
+  bytes action_payload = 4;
+  bytes reason_hash = 5;
+}
+message MsgEmergencySuspendResponse {}
+
+message MsgRatifyEmergency {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string proposal_id = 2;
+  bool ratified = 3;
+}
+message MsgRatifyEmergencyResponse {}

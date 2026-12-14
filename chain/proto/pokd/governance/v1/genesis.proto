@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package pokd.governance.v1;
+
+import "pokd/governance/v1/governance.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/governance/types";
+
+// GenesisState is the initial governance state.
+message GenesisState {
+  Params params = 1;
+  repeated BodyRecord bodies = 2;
+  repeated MemberRecord members = 3;
+  repeated ProposalRecord proposals = 4;
+  repeated VoteRecord votes = 5;
+}

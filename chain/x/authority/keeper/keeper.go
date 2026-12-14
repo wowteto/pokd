@@ -1,0 +1,458 @@
+package keeper
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"fmt"
+	"sort"
+
+	"cosmossdk.io/core/store"
+	errorsmod "cosmossdk.io/errors"
+	abci "github.com/cometbft/cometbft/abci/types"
+	"github.com/cosmos/cosmos-sdk/codec"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+
+	"github.com/pokd/pokd/chain/x/authority/types"
+)
+
+// Keeper manages the authorized validator set. It never reads stake.
+type Keeper struct {
+	storeService store.KVStoreService
+	cdc          codec.BinaryCodec
+}
+
+// NewKeeper creates the authority keeper.
+func NewKeeper(storeService store.KVStoreService, cdc codec.BinaryCodec) Keeper {
+	return Keeper{storeService: storeService, cdc: cdc}
+}
+
+// --- params ---
+
+// GetParams returns the stored authority parameters.
+func (k Keeper) GetParams(ctx sdk.Context) (*types.Params, error) {
+	st := k.storeService.OpenKVStore(ctx)
+	bz, err := st.Get(types.ParamsKey)
+	if err != nil {
+		return nil, err
+	}
+	if bz == nil {
+		return types.DefaultParams(), nil
+	}
+	params := &types.Params{}
+	if err := k.cdc.Unmarshal(bz, params); err != nil {
+		return nil, fmt.Errorf("authority: decode params: %w", err)
+	}
+	return params, nil
+}
+
+func (k Keeper) setParams(ctx sdk.Context, params *types.Params) error {
+	bz, err := k.cdc.Marshal(params)
+	if err != nil {
+		return err
+	}
+	return k.storeService.OpenKVStore(ctx).Set(types.ParamsKey, bz)
+}
+
+// --- validators ---
+
+// GetValidator returns a validator record by operator id.
+func (k Keeper) GetValidator(ctx sdk.Context, operatorID string) (*types.ValidatorRecord, bool, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.ValidatorKey(operatorID))
+	if err != nil {
+		return nil, false, err
+	}
+	if bz == nil {
+		return nil, false, nil
+	}
+	v := &types.ValidatorRecord{}
+	if err := k.cdc.Unmarshal(bz, v); err != nil {
+		return nil, false, err
+	}
+	return v, true, nil
+}
+
+// GetOperatorByPubkey resolves a consensus pubkey to an operator id.
+func (k Keeper) GetOperatorByPubkey(ctx sdk.Context, pubkey []byte) (string, bool, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.PubkeyIndexKey(pubkey))
+	if err != nil {
+		return "", false, err
+	}
+	return string(bz), bz != nil, err
+}
+
+// GetAllValidators returns every validator record ordered by operator id.
+func (k Keeper) GetAllValidators(ctx sdk.Context) ([]*types.ValidatorRecord, error) {
+	st := k.storeService.OpenKVStore(ctx)
+	it, err := st.Iterator(types.ValidatorKeyPrefix, types.PrefixEndBytes(types.ValidatorKeyPrefix))
+	if err != nil {
+		return nil, err
+	}
+	defer it.Close()
+
+	validators := make([]*types.ValidatorRecord, 0)
+	for ; it.Valid(); it.Next() {
+		v := &types.ValidatorRecord{}
+		if err := k.cdc.Unmarshal(it.Value(), v); err != nil {
+			return nil, err
+		}
+		validators = append(validators, v)
+	}
+	sort.Slice(validators, func(i, j int) bool { return validators[i].OperatorId < validators[j].OperatorId })
+	return validators, nil
+}
+
+func (k Keeper) setValidator(ctx sdk.Context, v *types.ValidatorRecord) error {
+	st := k.storeService.OpenKVStore(ctx)
+	bz, err := k.cdc.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return st.Set(types.ValidatorKey(v.OperatorId), bz)
+}
+
+func (k Keeper) deleteValidator(ctx sdk.Context, operatorID string) error {
+	return k.storeService.OpenKVStore(ctx).Delete(types.ValidatorKey(operatorID))
+}
+
+func (k Keeper) validateSet(ctx sdk.Context, validators []*types.ValidatorRecord) (*types.Params, error) {
+	params, err := k.GetParams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	gs := &types.GenesisState{Validators: validators, Params: params}
+	if err := gs.Validate(); err != nil {
+		return nil, err
+	}
+	return params, nil
+}
+
+// --- genesis ---
+
+// InitGenesis validates and stores the validator set, returning the CometBFT
+// validator updates for InitChain.
+func (k Keeper) InitGenesis(ctx sdk.Context, gs *types.GenesisState) ([]abci.ValidatorUpdate, error) {
+	if err := gs.Validate(); err != nil {
+		return nil, err
+	}
+	if err := k.setParams(ctx, gs.Params); err != nil {
+		return nil, err
+	}
+
+	st := k.storeService.OpenKVStore(ctx)
+	updates := make([]abci.ValidatorUpdate, 0, len(gs.Validators))
+	for _, v := range gs.Validators {
+		bz, err := k.cdc.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		if err := st.Set(types.ValidatorKey(v.OperatorId), bz); err != nil {
+			return nil, err
+		}
+		if err := st.Set(types.PubkeyIndexKey(v.ConsensusPubkey), []byte(v.OperatorId)); err != nil {
+			return nil, err
+		}
+		if err := st.Set(types.AppliedPowerKey(v.ConsensusPubkey), encodePower(v.Power)); err != nil {
+			return nil, err
+		}
+		updates = append(updates, abci.Ed25519ValidatorUpdate(v.ConsensusPubkey, v.Power))
+	}
+
+	sortUpdates(updates)
+	return updates, nil
+}
+
+// ExportGenesis reconstructs the authority genesis state from the store.
+func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
+	params, err := k.GetParams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	validators, err := k.GetAllValidators(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &types.GenesisState{Validators: validators, Params: params}, nil
+}
+
+// --- end blocker ---
+
+// EndBlock reconciles the desired validator set with the set last sent to
+// CometBFT and returns the difference as validator updates.
+func (k Keeper) EndBlock(ctx context.Context) ([]abci.ValidatorUpdate, error) {
+	sdkCtx := sdk.UnwrapSDKContext(ctx)
+	validators, err := k.GetAllValidators(sdkCtx)
+	if err != nil {
+		return nil, err
+	}
+	st := k.storeService.OpenKVStore(sdkCtx)
+
+	desired := make(map[string]int64, len(validators))
+	for _, v := range validators {
+		desired[string(v.ConsensusPubkey)] = v.Power
+	}
+
+	applied, err := k.getAppliedPowers(sdkCtx)
+	if err != nil {
+		return nil, err
+	}
+
+	updates := make([]abci.ValidatorUpdate, 0)
+	changed := false
+	for pubkey, power := range desired {
+		if applied[pubkey] != power {
+			updates = append(updates, abci.Ed25519ValidatorUpdate([]byte(pubkey), power))
+			changed = true
+		}
+	}
+	for pubkey := range applied {
+		if _, ok := desired[pubkey]; !ok {
+			updates = append(updates, abci.Ed25519ValidatorUpdate([]byte(pubkey), 0))
+			changed = true
+		}
+	}
+
+	if changed {
+		for pubkey := range applied {
+			if _, ok := desired[pubkey]; !ok {
+				if err := st.Delete(types.AppliedPowerKey([]byte(pubkey))); err != nil {
+					return nil, err
+				}
+			}
+		}
+		for pubkey, power := range desired {
+			if err := st.Set(types.AppliedPowerKey([]byte(pubkey)), encodePower(power)); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	sortUpdates(updates)
+	return updates, nil
+}
+
+func (k Keeper) getAppliedPowers(ctx sdk.Context) (map[string]int64, error) {
+	st := k.storeService.OpenKVStore(ctx)
+	it, err := st.Iterator(types.AppliedPowerKeyPrefix, types.PrefixEndBytes(types.AppliedPowerKeyPrefix))
+	if err != nil {
+		return nil, err
+	}
+	defer it.Close()
+
+	powers := make(map[string]int64)
+	for ; it.Valid(); it.Next() {
+		key := it.Key()
+		pubkey := key[len(types.AppliedPowerKeyPrefix):]
+		powers[string(pubkey)] = decodePower(it.Value())
+	}
+	return powers, nil
+}
+
+// --- authorized updates ---
+
+// checkAuthority rejects messages not signed by the configured authority.
+func (k Keeper) checkAuthority(ctx sdk.Context, authority string) error {
+	params, err := k.GetParams(ctx)
+	if err != nil {
+		return err
+	}
+	if authority != params.Authority {
+		return errorsmod.Wrapf(types.ErrUnauthorized, "expected %s, got %s", params.Authority, authority)
+	}
+	return nil
+}
+
+// AddValidator admits a new validator to the desired set.
+func (k Keeper) AddValidator(ctx sdk.Context, msg *types.MsgAddValidator) error {
+	if err := k.checkAuthority(ctx, msg.Authority); err != nil {
+		return err
+	}
+	if _, found, err := k.GetValidator(ctx, msg.OperatorId); err != nil {
+		return err
+	} else if found {
+		return errorsmod.Wrapf(types.ErrDuplicate, "operator %s already exists", msg.OperatorId)
+	}
+	if op, found, err := k.GetOperatorByPubkey(ctx, msg.ConsensusPubkey); err != nil {
+		return err
+	} else if found {
+		return errorsmod.Wrapf(types.ErrDuplicate, "consensus key already belongs to %s", op)
+	}
+
+	validators, err := k.GetAllValidators(ctx)
+	if err != nil {
+		return err
+	}
+	record := &types.ValidatorRecord{
+		OperatorId:      msg.OperatorId,
+		ConsensusPubkey: msg.ConsensusPubkey,
+		Power:           msg.Power,
+		Moniker:         msg.Moniker,
+		MetadataHash:    msg.MetadataHash,
+	}
+	if _, err := k.validateSet(ctx, append(validators, record)); err != nil {
+		return err
+	}
+
+	if err := k.setValidator(ctx, record); err != nil {
+		return err
+	}
+	if err := k.storeService.OpenKVStore(ctx).Set(types.PubkeyIndexKey(record.ConsensusPubkey), []byte(record.OperatorId)); err != nil {
+		return err
+	}
+	emit(ctx, types.EventValidatorAdded,
+		sdk.NewAttribute(types.AttributeOperatorID, record.OperatorId),
+		sdk.NewAttribute(types.AttributePubkey, fmt.Sprintf("%X", record.ConsensusPubkey)),
+		sdk.NewAttribute(types.AttributePower, fmt.Sprintf("%d", record.Power)),
+	)
+	return nil
+}
+
+// RemoveValidator removes a validator from the desired set. CometBFT receives a
+// power-0 update in EndBlock.
+func (k Keeper) RemoveValidator(ctx sdk.Context, msg *types.MsgRemoveValidator) error {
+	if err := k.checkAuthority(ctx, msg.Authority); err != nil {
+		return err
+	}
+	record, found, err := k.GetValidator(ctx, msg.OperatorId)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return errorsmod.Wrapf(types.ErrNotFound, "operator %s", msg.OperatorId)
+	}
+	validators, err := k.GetAllValidators(ctx)
+	if err != nil {
+		return err
+	}
+	remaining := make([]*types.ValidatorRecord, 0, len(validators)-1)
+	for _, v := range validators {
+		if v.OperatorId != msg.OperatorId {
+			remaining = append(remaining, v)
+		}
+	}
+	if _, err := k.validateSet(ctx, remaining); err != nil {
+		return err
+	}
+	if err := k.deleteValidator(ctx, msg.OperatorId); err != nil {
+		return err
+	}
+	if err := k.storeService.OpenKVStore(ctx).Delete(types.PubkeyIndexKey(record.ConsensusPubkey)); err != nil {
+		return err
+	}
+	emit(ctx, types.EventValidatorRemoved,
+		sdk.NewAttribute(types.AttributeOperatorID, record.OperatorId),
+		sdk.NewAttribute(types.AttributePubkey, fmt.Sprintf("%X", record.ConsensusPubkey)),
+	)
+	return nil
+}
+
+// UpdateValidatorPower changes an existing validator's power.
+func (k Keeper) UpdateValidatorPower(ctx sdk.Context, msg *types.MsgUpdateValidatorPower) error {
+	if err := k.checkAuthority(ctx, msg.Authority); err != nil {
+		return err
+	}
+	record, found, err := k.GetValidator(ctx, msg.OperatorId)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return errorsmod.Wrapf(types.ErrNotFound, "operator %s", msg.OperatorId)
+	}
+	oldPower := record.Power
+	record.Power = msg.Power
+
+	validators, err := k.GetAllValidators(ctx)
+	if err != nil {
+		return err
+	}
+	for i, v := range validators {
+		if v.OperatorId == record.OperatorId {
+			validators[i] = record
+		}
+	}
+	if _, err := k.validateSet(ctx, validators); err != nil {
+		return err
+	}
+	if err := k.setValidator(ctx, record); err != nil {
+		return err
+	}
+	emit(ctx, types.EventPowerUpdated,
+		sdk.NewAttribute(types.AttributeOperatorID, record.OperatorId),
+		sdk.NewAttribute(types.AttributePower, fmt.Sprintf("%d->%d", oldPower, record.Power)),
+	)
+	return nil
+}
+
+// RotateConsensusKey replaces a validator's consensus key.
+func (k Keeper) RotateConsensusKey(ctx sdk.Context, msg *types.MsgRotateConsensusKey) error {
+	if err := k.checkAuthority(ctx, msg.Authority); err != nil {
+		return err
+	}
+	if len(msg.NewConsensusPubkey) != 32 {
+		return errorsmod.Wrapf(types.ErrInvalidValidator, "consensus pubkey must be 32 bytes, got %d", len(msg.NewConsensusPubkey))
+	}
+	record, found, err := k.GetValidator(ctx, msg.OperatorId)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return errorsmod.Wrapf(types.ErrNotFound, "operator %s", msg.OperatorId)
+	}
+	if op, found, err := k.GetOperatorByPubkey(ctx, msg.NewConsensusPubkey); err != nil {
+		return err
+	} else if found {
+		return errorsmod.Wrapf(types.ErrDuplicate, "consensus key already belongs to %s", op)
+	}
+
+	oldPubkey := record.ConsensusPubkey
+	record.ConsensusPubkey = msg.NewConsensusPubkey
+	validators, err := k.GetAllValidators(ctx)
+	if err != nil {
+		return err
+	}
+	for i, v := range validators {
+		if v.OperatorId == record.OperatorId {
+			validators[i] = record
+		}
+	}
+	if _, err := k.validateSet(ctx, validators); err != nil {
+		return err
+	}
+	if err := k.setValidator(ctx, record); err != nil {
+		return err
+	}
+	st := k.storeService.OpenKVStore(ctx)
+	if err := st.Delete(types.PubkeyIndexKey(oldPubkey)); err != nil {
+		return err
+	}
+	if err := st.Set(types.PubkeyIndexKey(record.ConsensusPubkey), []byte(record.OperatorId)); err != nil {
+		return err
+	}
+	emit(ctx, types.EventKeyRotated,
+		sdk.NewAttribute(types.AttributeOperatorID, record.OperatorId),
+		sdk.NewAttribute(types.AttributePubkey, fmt.Sprintf("%X->%X", oldPubkey, record.ConsensusPubkey)),
+	)
+	return nil
+}
+
+// --- helpers ---
+
+func emit(ctx sdk.Context, eventType string, attrs ...sdk.Attribute) {
+	ctx.EventManager().EmitEvent(sdk.NewEvent(eventType, attrs...))
+}
+
+func encodePower(power int64) []byte {
+	bz := make([]byte, 8)
+	binary.BigEndian.PutUint64(bz, uint64(power))
+	return bz
+}
+
+func decodePower(bz []byte) int64 {
+	return int64(binary.BigEndian.Uint64(bz))
+}
+
+func sortUpdates(updates []abci.ValidatorUpdate) {
+	sort.Slice(updates, func(i, j int) bool {
+		return bytes.Compare(updates[i].PubKey.GetEd25519(), updates[j].PubKey.GetEd25519()) < 0
+	})
+}

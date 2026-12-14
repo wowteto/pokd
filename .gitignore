@@ -1,0 +1,42 @@
+# Secrets and local configuration
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+.env
+.env.*
+!.env.example
+secrets/
+private/
+
+# Go
+chain/bin/
+chain/build/
+*.test
+*.out
+coverage.*
+
+# Rust
+target/
+**/target/
+
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.iml
+.idea/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# OpenSpec / editor / OS
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+*.swp

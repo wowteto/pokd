@@ -1,0 +1,612 @@
+// mobilegw is the PC-side relay gateway for Android mobile verifiers.
+//
+// The Android app holds its own Ed25519 key and signs attestations; this
+// gateway verifies signatures and relays the corresponding chain transactions
+// using a funded relayer account (the chain protocol treats the Ed25519
+// signature as the authority). It also proxies CometBFT RPC reads (status,
+// validators, block) so the device can perform real verification work.
+package main
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"math/big"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	verttypes "github.com/pokd/pokd/chain/x/verification/types"
+
+	settloadapters "github.com/pokd/pokd/services/settlement-adapters"
+)
+
+type gateway struct {
+	pokdd         string
+	home          string
+	chainID       string
+	node          string // tcp://host:port for CLI
+	rpcHTTP       string // http://host:port for RPC proxy
+	owner         string // relayer account address (from keyring)
+	webhookSecret string
+
+	mu    sync.Mutex
+	tasks map[string]*taskInfo // by task id
+}
+
+type taskInfo struct {
+	TaskID    string   `json:"task_id"`
+	TaskType  string   `json:"task_type"`
+	InputHash []byte   `json:"-"`
+	Epoch     uint64   `json:"epoch"`
+	Assigned  [][]byte `json:"-"`
+	Deadline  int64    `json:"deadline_height"`
+}
+
+func main() {
+	pokdd := flag.String("pokdd", "build/pokdd.exe", "path to pokdd binary")
+	home := flag.String("home", "build/localnet/node0", "node home (relayer keyring)")
+	chainID := flag.String("chain-id", "pokd-localnet-1", "chain id")
+	node := flag.String("node", "tcp://127.0.0.1:26657", "node address for CLI")
+	rpcHTTP := flag.String("rpc", "http://127.0.0.1:26657", "CometBFT RPC HTTP base URL")
+	listen := flag.String("listen", "127.0.0.1:8080", "listen address")
+	account := flag.String("account", "validator", "relayer account name in keyring")
+	webhookSecret := flag.String("webhook-secret", "pokd-dev-webhook-secret", "HMAC secret for payment webhooks (devnet default; override in production)")
+	flag.Parse()
+
+	owner, err := resolveOwner(*pokdd, *home, *account)
+	if err != nil {
+		fatal(err)
+	}
+	g := &gateway{
+		pokdd: *pokdd, home: *home, chainID: *chainID,
+		node: *node, rpcHTTP: strings.TrimSuffix(*rpcHTTP, "/"),
+		owner: owner, webhookSecret: *webhookSecret, tasks: map[string]*taskInfo{},
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /info", g.handleInfo)
+	mux.HandleFunc("GET /status", g.proxyRPC("status"))
+	mux.HandleFunc("GET /validators", g.proxyRPC("validators"))
+	mux.HandleFunc("GET /block", g.proxyRPC("block"))
+	mux.HandleFunc("POST /register", g.handleRegister)
+	mux.HandleFunc("POST /tasks", g.handleCreateTask)
+	mux.HandleFunc("GET /tasks/next", g.handleNextTask)
+	mux.HandleFunc("POST /attestations", g.handleAttestation)
+	mux.HandleFunc("GET /pomv", g.handlePomv)
+	mux.HandleFunc("POST /webhooks/{providerID}", g.handleWebhook)
+	mux.HandleFunc("POST /evm/confirm", g.handleEVMConfirm)
+
+	fmt.Printf("mobilegw owner=%s chain=%s listen=%s\n", g.owner, g.chainID, *listen)
+	if err := http.ListenAndServe(*listen, mux); err != nil {
+		fatal(err)
+	}
+}
+
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, "mobilegw:", err)
+	os.Exit(1)
+}
+
+func resolveOwner(pokdd, home, account string) (string, error) {
+	out, err := runCaptured(pokdd, "keys", "show", account, "-a", "--keyring-backend", "test", "--home", home)
+	if err != nil {
+		return "", fmt.Errorf("resolve owner: %w", err)
+	}
+	addr := strings.TrimSpace(string(out))
+	if addr == "" {
+		return "", fmt.Errorf("empty owner address")
+	}
+	return addr, nil
+}
+
+func runCaptured(name string, args ...string) ([]byte, error) {
+	cmd := exec.Command(name, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.Bytes(), nil
+}
+
+// runTx executes a pokdd tx with retries (early-height state races are known).
+func (g *gateway) runTx(args ...string) (map[string]any, error) {
+	full := append([]string{"tx"}, args...)
+	full = append(full, "--from", "validator", "--keyring-backend", "test", "--home", g.home,
+		"--chain-id", g.chainID, "--node", g.node, "--yes", "--gas", "400000",
+		"--fees", "0upokd", "--output", "json")
+
+	var lastErr error
+	for attempt := 0; attempt < 6; attempt++ {
+		out, err := runCaptured(g.pokdd, full...)
+		if err != nil {
+			lastErr = err
+			time.Sleep(3 * time.Second)
+			continue
+		}
+		var resp map[string]any
+		if err := json.Unmarshal(out, &resp); err != nil {
+			lastErr = err
+			time.Sleep(2 * time.Second)
+			continue
+		}
+		if code, _ := resp["code"].(float64); code != 0 {
+			lastErr = fmt.Errorf("tx rejected code=%v log=%v", resp["code"], resp["raw_log"])
+			time.Sleep(2 * time.Second)
+			continue
+		}
+		return resp, nil
+	}
+	return nil, fmt.Errorf("tx failed after retries: %w", lastErr)
+}
+
+func (g *gateway) query(args ...string) (map[string]any, error) {
+	full := append([]string{"query"}, args...)
+	full = append(full, "--home", g.home, "--node", g.node, "--output", "json")
+	out, err := runCaptured(g.pokdd, full...)
+	if err != nil {
+		return nil, err
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(out, &resp); err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+func (g *gateway) handleInfo(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"owner_address": g.owner,
+		"chain_id":      g.chainID,
+	})
+}
+
+func (g *gateway) proxyRPC(method string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		url := g.rpcHTTP + "/" + method
+		if q := r.URL.RawQuery; q != "" {
+			url += "?" + q
+		}
+		resp, err := http.Get(url) //nolint:gosec // operator-configured devnet endpoint
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(body)
+	}
+}
+
+type registerRequest struct {
+	DID             string `json:"did"`
+	PubkeyHex       string `json:"pubkey_hex"`
+	PopSignatureHex string `json:"pop_signature_hex"`
+}
+
+func (g *gateway) handleRegister(w http.ResponseWriter, r *http.Request) {
+	var req registerRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	pubkey, err := hex.DecodeString(req.PubkeyHex)
+	if err != nil || len(pubkey) != ed25519.PublicKeySize {
+		writeErr(w, http.StatusBadRequest, "pubkey_hex must be 32-byte hex")
+		return
+	}
+	pop, err := hex.DecodeString(req.PopSignatureHex)
+	if err != nil || len(pop) != ed25519.SignatureSize {
+		writeErr(w, http.StatusBadRequest, "pop_signature_hex must be 64-byte hex")
+		return
+	}
+	if !ed25519.Verify(pubkey, verttypes.RegistrationBytes(req.DID, pubkey, g.owner), pop) {
+		writeErr(w, http.StatusUnauthorized, "proof of possession verification failed")
+		return
+	}
+	_, err = g.runTx("verification", "register-verifier",
+		"--did", req.DID,
+		"--ed25519-pubkey", req.PubkeyHex,
+		"--pop-signature", req.PopSignatureHex,
+	)
+	if err != nil {
+		if !strings.Contains(strings.ToLower(err.Error()), "already") &&
+			!strings.Contains(strings.ToLower(err.Error()), "exist") {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+	}
+	// Auto-create a block_header task for this verifier (devnet demo flow).
+	g.ensureTask(req.PubkeyHex)
+	writeJSON(w, http.StatusOK, map[string]any{"registered": true, "did": req.DID})
+}
+
+type createTaskRequest struct {
+	TaskType     string   `json:"task_type"`
+	InputHashHex string   `json:"input_hash_hex"`
+	Epoch        uint64   `json:"epoch"`
+	Required     uint32   `json:"required_attestations"`
+	Deadline     int64    `json:"deadline_height"`
+	AssignedHex  []string `json:"assigned_pubkeys_hex"`
+}
+
+func (g *gateway) handleCreateTask(w http.ResponseWriter, r *http.Request) {
+	var req createTaskRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	inputHash, err := hex.DecodeString(req.InputHashHex)
+	if err != nil || len(inputHash) != 32 {
+		writeErr(w, http.StatusBadRequest, "input_hash_hex must be 32-byte hex")
+		return
+	}
+	args := []string{"verification", "create-task",
+		"--task-type", req.TaskType,
+		"--input-hash", req.InputHashHex,
+		"--epoch", fmt.Sprint(req.Epoch),
+		"--required-attestations", fmt.Sprint(req.Required),
+		"--deadline-height", fmt.Sprint(req.Deadline),
+	}
+	var assigned [][]byte
+	for _, h := range req.AssignedHex {
+		b, err := hex.DecodeString(h)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "assigned pubkey must be hex")
+			return
+		}
+		assigned = append(assigned, b)
+		args = append(args, "--assigned-verifiers", h)
+	}
+	resp, err := g.runTx(args...)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	taskID := findEventAttr(resp, "task_id")
+	if taskID == "" {
+		writeErr(w, http.StatusBadGateway, "could not parse task_id from tx response")
+		return
+	}
+	g.mu.Lock()
+	g.tasks[taskID] = &taskInfo{
+		TaskID: taskID, TaskType: req.TaskType, InputHash: inputHash,
+		Epoch: req.Epoch, Assigned: assigned, Deadline: req.Deadline,
+	}
+	g.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"task_id": taskID})
+}
+
+// ensureTask creates (once) a block_header task assigned to the verifier.
+func (g *gateway) ensureTask(pubkeyHex string) {
+	pubkey, err := hex.DecodeString(pubkeyHex)
+	if err != nil {
+		return
+	}
+	inputHash := sha256.Sum256([]byte("pokd/block-header-task/" + pubkeyHex))
+	// Deadline: current height + 10000 via RPC status.
+	height := int64(0)
+	if resp, err := http.Get(g.rpcHTTP + "/status"); err == nil { //nolint:gosec
+		var st struct {
+			Result struct {
+				SyncInfo struct {
+					LatestBlockHeight string `json:"latest_block_height"`
+				} `json:"sync_info"`
+			} `json:"result"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&st)
+		resp.Body.Close()
+		fmt.Sscanf(st.Result.SyncInfo.LatestBlockHeight, "%d", &height)
+	}
+	deadline := height + 10000
+	if deadline <= 0 {
+		deadline = 100000
+	}
+	resp, err := g.runTx("verification", "create-task",
+		"--task-type", "block_header",
+		"--input-hash", hex.EncodeToString(inputHash[:]),
+		"--epoch", "1",
+		"--required-attestations", "1",
+		"--deadline-height", fmt.Sprint(deadline),
+		"--assigned-verifiers", pubkeyHex,
+	)
+	if err != nil {
+		return // task may already exist; next-task polling will find it if so
+	}
+	taskID := findEventAttr(resp, "task_id")
+	if taskID == "" {
+		return
+	}
+	g.mu.Lock()
+	g.tasks[taskID] = &taskInfo{
+		TaskID: taskID, TaskType: "block_header", InputHash: inputHash[:],
+		Epoch: 1, Assigned: [][]byte{pubkey}, Deadline: deadline,
+	}
+	g.mu.Unlock()
+}
+
+func (g *gateway) handleNextTask(w http.ResponseWriter, r *http.Request) {
+	pubkeyHex := r.URL.Query().Get("pubkey_hex")
+	pubkey, err := hex.DecodeString(pubkeyHex)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "pubkey_hex must be hex")
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, task := range g.tasks {
+		assigned := false
+		for _, key := range task.Assigned {
+			if bytes.Equal(key, pubkey) {
+				assigned = true
+			}
+		}
+		if !assigned {
+			continue
+		}
+		// Confirm still open on-chain.
+		q, err := g.query("verification", "task", task.TaskID)
+		if err != nil {
+			continue
+		}
+		taskObj, _ := q["task"].(map[string]any)
+		if taskObj == nil || taskObj["status"] != "open" {
+			continue
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"task_id":         task.TaskID,
+			"task_type":       task.TaskType,
+			"input_hash_hex":  hex.EncodeToString(task.InputHash),
+			"epoch":           task.Epoch,
+			"deadline_height": task.Deadline,
+		})
+		return
+	}
+	writeErr(w, http.StatusNotFound, "no open task assigned to this verifier")
+}
+
+type attestationRequest struct {
+	TaskID        string `json:"task_id"`
+	PubkeyHex     string `json:"verifier_pubkey_hex"`
+	Result        string `json:"result"`
+	ResultHashHex string `json:"result_hash_hex"`
+	Height        int64  `json:"height"`
+	Nonce         uint64 `json:"nonce"`
+	SignatureHex  string `json:"signature_hex"`
+}
+
+func (g *gateway) handleAttestation(w http.ResponseWriter, r *http.Request) {
+	var req attestationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	pubkey, err := hex.DecodeString(req.PubkeyHex)
+	if err != nil || len(pubkey) != ed25519.PublicKeySize {
+		writeErr(w, http.StatusBadRequest, "verifier_pubkey_hex must be 32-byte hex")
+		return
+	}
+	resultHash, err := hex.DecodeString(req.ResultHashHex)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "result_hash_hex must be hex")
+		return
+	}
+	signature, err := hex.DecodeString(req.SignatureHex)
+	if err != nil || len(signature) != ed25519.SignatureSize {
+		writeErr(w, http.StatusBadRequest, "signature_hex must be 64-byte hex")
+		return
+	}
+
+	// Fetch the committed input hash from the chain task record.
+	q, err := g.query("verification", "task", req.TaskID)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "query task: "+err.Error())
+		return
+	}
+	taskObj, _ := q["task"].(map[string]any)
+	if taskObj == nil {
+		writeErr(w, http.StatusNotFound, "task not found on-chain")
+		return
+	}
+	var inputHash []byte
+	if s, ok := taskObj["input_hash"].(string); ok {
+		inputHash, _ = decodeMaybeBase64(s)
+	}
+	if len(inputHash) != 32 {
+		writeErr(w, http.StatusBadGateway, "task input_hash missing on-chain")
+		return
+	}
+
+	signed := verttypes.AttestationBytes(g.chainID, req.TaskID, inputHash, pubkey, req.Result, resultHash, req.Height, req.Nonce)
+	if !ed25519.Verify(pubkey, signed, signature) {
+		writeErr(w, http.StatusUnauthorized, "attestation signature verification failed")
+		return
+	}
+
+	_, err = g.runTx("verification", "submit-attestation",
+		"--task-id", req.TaskID,
+		"--verifier-pubkey", req.PubkeyHex,
+		"--result", req.Result,
+		"--result-hash", req.ResultHashHex,
+		"--height", fmt.Sprint(req.Height),
+		"--nonce", fmt.Sprint(req.Nonce),
+		"--signature", req.SignatureHex,
+	)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"submitted": true, "task_id": req.TaskID})
+}
+
+func (g *gateway) handlePomv(w http.ResponseWriter, r *http.Request) {
+	taskID := r.URL.Query().Get("task_id")
+	if taskID == "" {
+		writeErr(w, http.StatusBadRequest, "task_id is required")
+		return
+	}
+	q, err := g.query("verification", "pomv", taskID)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, q)
+}
+
+type evmConfirmRequest struct {
+	SettlementID string `json:"settlement_id"`
+	TxHash       string `json:"tx_hash"`
+	RPCURL       string `json:"rpc_url"`
+	ExpectedTo   string `json:"expected_to"`
+	AmountWei    string `json:"amount_wei"`
+}
+
+// handleEVMConfirm verifies an external-chain payment receipt (any EVM chain,
+// no provider account needed) and submits the settlement confirmation.
+func (g *gateway) handleEVMConfirm(w http.ResponseWriter, r *http.Request) {
+	var req evmConfirmRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	amount, ok := new(big.Int).SetString(req.AmountWei, 10)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "amount_wei must be a decimal integer")
+		return
+	}
+	verifier := settloadapters.NewEVMVerifier(req.RPCURL)
+	confirmationHash, err := verifier.VerifyPayment(r.Context(), req.TxHash, req.ExpectedTo, amount)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, err := g.runTx("settlement", "submit-confirmation",
+		"--settlement-id", req.SettlementID,
+		"--provider-ref", req.TxHash,
+		"--confirmation-hash", hex.EncodeToString(confirmationHash),
+	); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"settled": true, "settlement_id": req.SettlementID, "tx_hash": req.TxHash})
+}
+
+// handleWebhook verifies a generic provider webhook (HMAC) and relays the
+// outcome to x/settlement. Works with any PSP that can sign webhooks;
+// no specific provider integration is required.
+func (g *gateway) handleWebhook(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	sig := r.Header.Get("X-POKD-Signature")
+	verifier := settloadapters.WebhookVerifier{Secret: g.webhookSecret}
+	ev, err := verifier.Verify(body, sig)
+	if err != nil {
+		writeErr(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	// Cross-check amount/currency against the on-chain settlement record.
+	q, err := g.query("settlement", "settlement", ev.IdempotencyKey)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "query settlement: "+err.Error())
+		return
+	}
+	record, _ := q["settlement"].(map[string]any)
+	if record == nil {
+		writeErr(w, http.StatusNotFound, "settlement not found")
+		return
+	}
+	if ev.Currency != record["currency"] {
+		writeErr(w, http.StatusBadRequest, "currency mismatch")
+		return
+	}
+	amountFloat, _ := record["amount"].(float64)
+	if ev.Amount != int64(amountFloat) {
+		writeErr(w, http.StatusBadRequest, "amount mismatch")
+		return
+	}
+	confirmationHash := ev.ConfirmationHashForEvent()
+	switch ev.Status {
+	case "succeeded":
+		if _, err := g.runTx("settlement", "submit-confirmation",
+			"--settlement-id", ev.IdempotencyKey,
+			"--provider-ref", ev.ProviderRef,
+			"--confirmation-hash", hex.EncodeToString(confirmationHash),
+		); err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+	case "failed":
+		if _, err := g.runTx("settlement", "submit-failure",
+			"--settlement-id", ev.IdempotencyKey,
+			"--failure-reason-hash", hex.EncodeToString(confirmationHash),
+		); err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"ignored": true, "status": ev.Status})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"settlement_id": ev.IdempotencyKey, "status": ev.Status})
+}
+
+func findEventAttr(resp map[string]any, key string) string {
+	var walk func(v any) string
+	walk = func(v any) string {
+		switch t := v.(type) {
+		case map[string]any:
+			if t["key"] == key {
+				if s, ok := t["value"].(string); ok {
+					return s
+				}
+			}
+			for _, child := range t {
+				if found := walk(child); found != "" {
+					return found
+				}
+			}
+		case []any:
+			for _, child := range t {
+				if found := walk(child); found != "" {
+					return found
+				}
+			}
+		}
+		return ""
+	}
+	return walk(resp)
+}
+
+func decodeMaybeBase64(s string) ([]byte, error) {
+	// JSON encoding of []byte fields in cosmos SDK is base64.
+	if b, err := base64.StdEncoding.DecodeString(s); err == nil {
+		return b, nil
+	}
+	return base64.RawStdEncoding.DecodeString(s)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]any{"error": msg})
+}

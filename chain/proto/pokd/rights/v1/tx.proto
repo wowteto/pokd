@@ -1,0 +1,148 @@
+syntax = "proto3";
+
+package pokd.rights.v1;
+
+import "cosmos/msg/v1/msg.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/rights/types";
+
+// Msg defines rights registry messages. Definitions are canonical PER CBOR,
+// re-hashed on-chain and never stored.
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  rpc IssueRight(MsgIssueRight) returns (MsgIssueRightResponse);
+  rpc ActivateRight(MsgActivateRight) returns (MsgActivateRightResponse);
+  rpc ExerciseRight(MsgExerciseRight) returns (MsgExerciseRightResponse);
+  rpc ApproveRight(MsgApproveRight) returns (MsgApproveRightResponse);
+  rpc RevokeRight(MsgRevokeRight) returns (MsgRevokeRightResponse);
+  rpc ComposeRights(MsgComposeRights) returns (MsgComposeRightsResponse);
+  rpc TransferRight(MsgTransferRight) returns (MsgTransferRightResponse);
+  rpc DelegateRight(MsgDelegateRight) returns (MsgDelegateRightResponse);
+  rpc RevokeDelegation(MsgRevokeDelegation) returns (MsgRevokeDelegationResponse);
+  rpc SuspendRight(MsgSuspendRight) returns (MsgSuspendRightResponse);
+  rpc ResumeRight(MsgResumeRight) returns (MsgResumeRightResponse);
+  rpc SettleRight(MsgSettleRight) returns (MsgSettleRightResponse);
+}
+
+message MsgIssueRight {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  bytes definition = 2;
+}
+message MsgIssueRightResponse {
+  string rights_id = 1;
+}
+
+message MsgActivateRight {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  bytes definition = 2;
+  uint64 action_seq = 3;
+}
+message MsgActivateRightResponse {}
+
+message MsgExerciseRight {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  bytes definition = 2;
+  uint64 action_seq = 3;
+}
+message MsgExerciseRightResponse {}
+
+message MsgApproveRight {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  bytes definition = 2;
+  uint64 action_seq = 3;
+}
+message MsgApproveRightResponse {}
+
+message MsgRevokeRight {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  bytes definition = 2;
+  uint64 action_seq = 3;
+  string reason_hash = 4;
+}
+message MsgRevokeRightResponse {}
+
+message CompositionComponent {
+  string rights_id = 1;
+  // definition is the canonical PER CBOR of the component. The chain derives
+  // profile and permissions from it; caller-supplied claims are not trusted.
+  bytes definition = 2;
+  bytes obligation_hash = 3;
+  string settlement_ref = 4;
+}
+
+message CompositionEdge {
+  string from = 1;
+  string to = 2;
+  string kind = 3;
+}
+
+message MsgComposeRights {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  repeated CompositionComponent components = 2;
+  repeated CompositionEdge edges = 3;
+  repeated string rules = 4;
+}
+message MsgComposeRightsResponse {
+  string aggregate_id = 1;
+}
+
+message MsgTransferRight {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  bytes definition = 2;
+  uint64 action_seq = 3;
+  string new_holder_did = 4;
+}
+message MsgTransferRightResponse {}
+
+message MsgDelegateRight {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  bytes definition = 2;
+  uint64 action_seq = 3;
+  string delegate_did = 4;
+  int64 expires_at_height = 5;
+}
+message MsgDelegateRightResponse {
+  string delegation_id = 1;
+}
+
+message MsgRevokeDelegation {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string delegation_id = 2;
+}
+message MsgRevokeDelegationResponse {}
+
+message MsgSuspendRight {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  bytes definition = 2;
+  uint64 action_seq = 3;
+  string reason_hash = 4;
+}
+message MsgSuspendRightResponse {}
+
+message MsgResumeRight {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  bytes definition = 2;
+  uint64 action_seq = 3;
+}
+message MsgResumeRightResponse {}
+
+message MsgSettleRight {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  bytes definition = 2;
+  uint64 action_seq = 3;
+  string settlement_id = 4;
+}
+message MsgSettleRightResponse {}

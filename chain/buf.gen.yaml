@@ -1,0 +1,7 @@
+version: v2
+inputs:
+  - directory: proto
+plugins:
+  - local: protoc-gen-gocosmos
+    out: build/proto
+    opt: paths=source_relative,plugins=grpc

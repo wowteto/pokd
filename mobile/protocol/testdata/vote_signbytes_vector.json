@@ -1,0 +1,12 @@
+{
+  "description": "CometBFT CanonicalVote sign-bytes vector. Generated with cometbft v0.40.1 types.VoteSignBytes. The Android verifier MUST reproduce sign_bytes_hex exactly for these inputs (MarshalDelimited: uvarint length prefix + CanonicalVote proto).",
+  "chain_id": "pokd-localnet-1",
+  "height": 7,
+  "round": 0,
+  "block_hash_hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "part_set_total": 3,
+  "part_set_hash_hex": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "timestamp_seconds": 1700000000,
+  "timestamp_nanos": 123456789,
+  "sign_bytes_hex": "73080211070000000000000022480a20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa122408031220bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb2a0b0880e2cfaa0610959aef3a320f706f6b642d6c6f63616c6e65742d31"
+}

@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package pokd.sponsorship.v1;
+
+import "cosmos/msg/v1/msg.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/sponsorship/types";
+
+// Msg defines sponsorship messages. Grants create real x/feegrant allowances.
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  rpc RegisterSponsor(MsgRegisterSponsor) returns (MsgRegisterSponsorResponse);
+  rpc GrantSponsorship(MsgGrantSponsorship) returns (MsgGrantSponsorshipResponse);
+  rpc RecordUsage(MsgRecordUsage) returns (MsgRecordUsageResponse);
+  rpc RevokeSponsor(MsgRevokeSponsor) returns (MsgRevokeSponsorResponse);
+}
+
+message MsgRegisterSponsor {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string sponsor_id = 2;
+  string account_address = 3;
+  string app_id = 4;
+  int64 budget_upokd = 5;
+  int64 quota_per_epoch = 6;
+  int64 expires_height = 7;
+}
+message MsgRegisterSponsorResponse {}
+
+message MsgGrantSponsorship {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string sponsor_id = 2;
+  string grantee_address = 3;
+  string app_id = 4;
+  int64 spend_limit_upokd = 5;
+  int64 expires_at_unix = 6;
+}
+message MsgGrantSponsorshipResponse {}
+
+message MsgRecordUsage {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string sponsor_id = 2;
+  string grantee_address = 3;
+  int64 amount_upokd = 4;
+  string tx_hash = 5;
+}
+message MsgRecordUsageResponse {}
+
+message MsgRevokeSponsor {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string sponsor_id = 2;
+}
+message MsgRevokeSponsorResponse {}

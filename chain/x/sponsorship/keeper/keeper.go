@@ -1,0 +1,171 @@
+package keeper
+
+import (
+	"context"
+
+	"cosmossdk.io/core/store"
+	"github.com/cosmos/cosmos-sdk/codec"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+
+	feegranttypes "github.com/cosmos/cosmos-sdk/x/feegrant"
+
+	"github.com/pokd/pokd/chain/x/sponsorship/types"
+)
+
+// FeeGrantKeeper is the subset of x/feegrant used by sponsorship.
+type FeeGrantKeeper interface {
+	GrantAllowance(ctx context.Context, granter, grantee sdk.AccAddress, feeAllowance feegranttypes.FeeAllowanceI) error
+	RevokeAllowance(ctx context.Context, granter, grantee sdk.AccAddress) error
+}
+
+// Keeper stores sponsorship budgets and accounting.
+type Keeper struct {
+	storeService store.KVStoreService
+	cdc          codec.BinaryCodec
+	feegrant     FeeGrantKeeper
+}
+
+// NewKeeper creates the sponsorship keeper.
+func NewKeeper(storeService store.KVStoreService, cdc codec.BinaryCodec, feegrant FeeGrantKeeper) Keeper {
+	return Keeper{storeService: storeService, cdc: cdc, feegrant: feegrant}
+}
+
+// Epoch returns the current epoch index for a height.
+func (k Keeper) Epoch(ctx sdk.Context) uint64 {
+	params, err := k.GetParams(ctx)
+	if err != nil || params.EpochLength <= 0 {
+		return 0
+	}
+	return uint64(ctx.BlockHeight()) / uint64(params.EpochLength)
+}
+
+// GetParams returns sponsorship params.
+func (k Keeper) GetParams(ctx sdk.Context) (*types.Params, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.ParamsKey)
+	if err != nil {
+		return nil, err
+	}
+	params := &types.Params{}
+	if bz != nil {
+		if err := k.cdc.Unmarshal(bz, params); err != nil {
+			return nil, err
+		}
+	}
+	return params, nil
+}
+
+func (k Keeper) setParams(ctx sdk.Context, p *types.Params) error {
+	bz, err := k.cdc.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return k.storeService.OpenKVStore(ctx).Set(types.ParamsKey, bz)
+}
+
+// GetSponsor returns a sponsor by id.
+func (k Keeper) GetSponsor(ctx sdk.Context, id string) (*types.SponsorRecord, bool, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.SponsorKey(id))
+	if err != nil || bz == nil {
+		return nil, false, err
+	}
+	s := &types.SponsorRecord{}
+	if err := k.cdc.Unmarshal(bz, s); err != nil {
+		return nil, false, err
+	}
+	return s, true, nil
+}
+
+func (k Keeper) setSponsor(ctx sdk.Context, s *types.SponsorRecord) error {
+	bz, err := k.cdc.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return k.storeService.OpenKVStore(ctx).Set(types.SponsorKey(s.SponsorId), bz)
+}
+
+// GetUsage returns epoch usage for a sponsor.
+func (k Keeper) GetUsage(ctx sdk.Context, id string, epoch uint64) (*types.UsageRecord, bool, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.UsageKey(id, epoch))
+	if err != nil || bz == nil {
+		return &types.UsageRecord{SponsorId: id, Epoch: epoch}, false, err
+	}
+	u := &types.UsageRecord{}
+	if err := k.cdc.Unmarshal(bz, u); err != nil {
+		return nil, false, err
+	}
+	return u, true, nil
+}
+
+func (k Keeper) setUsage(ctx sdk.Context, u *types.UsageRecord) error {
+	bz, err := k.cdc.Marshal(u)
+	if err != nil {
+		return err
+	}
+	return k.storeService.OpenKVStore(ctx).Set(types.UsageKey(u.SponsorId, u.Epoch), bz)
+}
+
+// InitGenesis writes the sponsorship state.
+func (k Keeper) InitGenesis(ctx sdk.Context, gs *types.GenesisState) error {
+	if err := gs.Validate(); err != nil {
+		return err
+	}
+	if err := k.setParams(ctx, gs.Params); err != nil {
+		return err
+	}
+	for _, s := range gs.Sponsors {
+		if err := k.setSponsor(ctx, s); err != nil {
+			return err
+		}
+	}
+	for _, u := range gs.Usages {
+		if err := k.setUsage(ctx, u); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ExportGenesis reads the sponsorship state.
+func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
+	params, err := k.GetParams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st := k.storeService.OpenKVStore(ctx)
+	sponsors := make([]*types.SponsorRecord, 0)
+	it, err := st.Iterator(types.SponsorKeyPref, types.PrefixEndBytes(types.SponsorKeyPref))
+	if err != nil {
+		return nil, err
+	}
+	for ; it.Valid(); it.Next() {
+		s := &types.SponsorRecord{}
+		if err := k.cdc.Unmarshal(it.Value(), s); err != nil {
+			it.Close()
+			return nil, err
+		}
+		sponsors = append(sponsors, s)
+	}
+	if err := it.Close(); err != nil {
+		return nil, err
+	}
+	usages := make([]*types.UsageRecord, 0)
+	it, err = st.Iterator(types.UsageKeyPref, types.PrefixEndBytes(types.UsageKeyPref))
+	if err != nil {
+		return nil, err
+	}
+	for ; it.Valid(); it.Next() {
+		u := &types.UsageRecord{}
+		if err := k.cdc.Unmarshal(it.Value(), u); err != nil {
+			it.Close()
+			return nil, err
+		}
+		usages = append(usages, u)
+	}
+	if err := it.Close(); err != nil {
+		return nil, err
+	}
+	return &types.GenesisState{Params: params, Sponsors: sponsors, Usages: usages}, nil
+}
+
+// GrantFeeAllowance is implemented by the real feegrant keeper in app wiring via
+// an adapter; see keeper/feegrant_adapter.go.

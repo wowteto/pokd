@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package pokd.authority.v1;
+
+import "cosmos/msg/v1/msg.proto";
+import "pokd/authority/v1/genesis.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/authority/types";
+
+// Msg defines authority-gated validator set changes.
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  rpc AddValidator(MsgAddValidator) returns (MsgAddValidatorResponse);
+  rpc RemoveValidator(MsgRemoveValidator) returns (MsgRemoveValidatorResponse);
+  rpc UpdateValidatorPower(MsgUpdateValidatorPower) returns (MsgUpdateValidatorPowerResponse);
+  rpc RotateConsensusKey(MsgRotateConsensusKey) returns (MsgRotateConsensusKeyResponse);
+}
+
+message MsgAddValidator {
+  option (cosmos.msg.v1.signer) = "authority";
+
+  string authority = 1;
+  string operator_id = 2;
+  bytes consensus_pubkey = 3;
+  int64 power = 4;
+  string moniker = 5;
+  string metadata_hash = 6;
+}
+
+message MsgAddValidatorResponse {}
+
+message MsgRemoveValidator {
+  option (cosmos.msg.v1.signer) = "authority";
+
+  string authority = 1;
+  string operator_id = 2;
+}
+
+message MsgRemoveValidatorResponse {}
+
+message MsgUpdateValidatorPower {
+  option (cosmos.msg.v1.signer) = "authority";
+
+  string authority = 1;
+  string operator_id = 2;
+  int64 power = 3;
+}
+
+message MsgUpdateValidatorPowerResponse {}
+
+message MsgRotateConsensusKey {
+  option (cosmos.msg.v1.signer) = "authority";
+
+  string authority = 1;
+  string operator_id = 2;
+  bytes new_consensus_pubkey = 3;
+}
+
+message MsgRotateConsensusKeyResponse {}

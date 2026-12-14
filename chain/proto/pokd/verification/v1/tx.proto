@@ -1,0 +1,90 @@
+syntax = "proto3";
+
+package pokd.verification.v1;
+
+import "cosmos/msg/v1/msg.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/verification/types";
+
+// Msg defines verification network messages.
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  rpc RegisterVerifier(MsgRegisterVerifier) returns (MsgRegisterVerifierResponse);
+  rpc UpdateVerifierStatus(MsgUpdateVerifierStatus) returns (MsgUpdateVerifierStatusResponse);
+  rpc CreateTask(MsgCreateTask) returns (MsgCreateTaskResponse);
+  rpc SubmitAttestation(MsgSubmitAttestation) returns (MsgSubmitAttestationResponse);
+  rpc OpenDispute(MsgOpenDispute) returns (MsgOpenDisputeResponse);
+  rpc ResolveDispute(MsgResolveDispute) returns (MsgResolveDisputeResponse);
+}
+
+message MsgRegisterVerifier {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string did = 2;
+  bytes ed25519_pubkey = 3;
+  // pop_signature proves possession of the ed25519 key.
+  bytes pop_signature = 4;
+}
+message MsgRegisterVerifierResponse {}
+
+message MsgUpdateVerifierStatus {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string did = 2;
+  string status = 3;
+}
+message MsgUpdateVerifierStatusResponse {}
+
+message MsgCreateTask {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string task_type = 2;
+  bytes input_hash = 3;
+  uint64 epoch = 4;
+  uint32 required_attestations = 5;
+  int64 deadline_height = 6;
+  // assigned_verifiers is optional; when empty the module selects from the
+  // active pool using the documented epoch seed.
+  repeated bytes assigned_verifiers = 7;
+}
+message MsgCreateTaskResponse {
+  string task_id = 1;
+  repeated bytes assigned_verifiers = 2;
+}
+
+message MsgSubmitAttestation {
+  option (cosmos.msg.v1.signer) = "signer";
+  // signer may be any relayer; the ed25519 signature is the authority.
+  string signer = 1;
+  string task_id = 2;
+  bytes verifier_pubkey = 3;
+  string result = 4;
+  bytes result_hash = 5;
+  int64 height = 6;
+  uint64 nonce = 7;
+  bytes signature = 8;
+}
+message MsgSubmitAttestationResponse {
+  bool task_finalized = 1;
+  string task_status = 2;
+}
+
+message MsgOpenDispute {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string task_id = 2;
+  string reason_hash = 3;
+  bytes evidence_hash = 4;
+}
+message MsgOpenDisputeResponse {
+  string dispute_id = 1;
+}
+
+message MsgResolveDispute {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string dispute_id = 2;
+  bool valid = 3;
+}
+message MsgResolveDisputeResponse {}

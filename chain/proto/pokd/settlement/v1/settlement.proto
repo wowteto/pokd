@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package pokd.settlement.v1;
+
+option go_package = "github.com/pokd/pokd/chain/x/settlement/types";
+
+// ProviderRecord is an authorized external settlement provider.
+message ProviderRecord {
+  string provider_id = 1;
+  string name = 2;
+  string signer_address = 3;
+  // status is active, suspended or revoked.
+  string status = 4;
+  string adapter_kind = 5;
+}
+
+// SettlementRecord is an external payment request and its lifecycle.
+// POKD never custodies funds; settlement is confirmed by the provider.
+message SettlementRecord {
+  string settlement_id = 1;
+  string rights_id = 2;
+  string reward_id = 3;
+  string payer_ref = 4;
+  string payee_ref = 5;
+  int64 amount = 6;
+  string currency = 7;
+  string provider_id = 8;
+  // status is pending, settled, failed or disputed.
+  string status = 9;
+  string provider_ref = 10;
+  bytes confirmation_hash = 11;
+  bytes failure_reason_hash = 12;
+  string dispute_ref_hash = 13;
+  bool reconciled = 14;
+  string reconciliation_ref = 15;
+  int64 created_at = 16;
+  int64 updated_at = 17;
+  int64 confirm_height = 18;
+}
+
+// Params are settlement module parameters.
+message Params {
+  string authority = 1;
+}

@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package pokd.verification.v1;
+
+import "pokd/verification/v1/verification.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/verification/types";
+
+// Params are verification module parameters.
+message Params {
+  string authority = 1;
+  // epoch_length is the number of blocks per assignment epoch.
+  int64 epoch_length = 2;
+  // min_verifiers is the minimum eligible pool size for random selection.
+  uint32 min_verifiers = 3;
+  // max_tasks_per_block bounds task creation.
+  uint32 max_tasks_per_block = 4;
+}
+
+// GenesisState is the initial verification state.
+message GenesisState {
+  Params params = 1;
+  repeated VerifierRecord verifiers = 2;
+  repeated TaskRecord tasks = 3;
+  repeated AttestationRecord attestations = 4;
+  repeated PomvRecord pomv = 5;
+  repeated DisputeRecord disputes = 6;
+}

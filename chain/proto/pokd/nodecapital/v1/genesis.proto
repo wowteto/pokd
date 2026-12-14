@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package pokd.nodecapital.v1;
+
+import "pokd/nodecapital/v1/nodecapital.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/nodecapital/types";
+
+// GenesisState is the initial nodecapital state.
+message GenesisState {
+  Params params = 1;
+  repeated NodeRecord nodes = 2;
+  repeated ProjectRecord projects = 3;
+  repeated SupportIntentRecord intents = 4;
+  repeated OrderRecord orders = 5;
+  repeated RevenueRecord revenues = 6;
+  repeated PerformanceRecord performances = 7;
+}

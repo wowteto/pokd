@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package pokd.rights.v1;
+
+import "pokd/rights/v1/rights.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/rights/types";
+
+// Params are rights module parameters.
+message Params {
+  string authority = 1;
+}
+
+// GenesisState is the initial rights registry.
+message GenesisState {
+  repeated RightsRecord rights = 1;
+  repeated CompositionRecord compositions = 2;
+  Params params = 3;
+  repeated DelegationRecord delegations = 4;
+}

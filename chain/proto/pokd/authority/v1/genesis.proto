@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package pokd.authority.v1;
+
+option go_package = "github.com/pokd/pokd/chain/x/authority/types";
+
+// ValidatorRecord is an explicitly authorized consensus validator.
+// No stake, delegation or token is involved.
+message ValidatorRecord {
+  // operator_id is a DID or organization identifier.
+  string operator_id = 1;
+  // consensus_pubkey is a 32-byte Ed25519 consensus public key.
+  bytes consensus_pubkey = 2;
+  // power is the explicit CometBFT voting power.
+  int64 power = 3;
+  // moniker is a human-readable display name.
+  string moniker = 4;
+  // metadata_hash is the hex SHA-256 of off-chain operator metadata.
+  string metadata_hash = 5;
+}
+
+// Params are authority module parameters.
+message Params {
+  // max_power_bps caps any single operator's share of total power in basis
+  // points. 0 is invalid. Must be below 3333 (one third) for liveness safety.
+  uint32 max_power_bps = 1;
+  // authority is the bech32 address allowed to change the validator set.
+  // In early POKD this is a bootstrap governance account; later it is the
+  // multi-stakeholder governance module account.
+  string authority = 2;
+}
+
+// GenesisState is the initial authority state.
+message GenesisState {
+  repeated ValidatorRecord validators = 1;
+  Params params = 2;
+}

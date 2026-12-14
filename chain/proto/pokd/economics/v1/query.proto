@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package pokd.economics.v1;
+
+import "pokd/economics/v1/economics.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/economics/types";
+
+// Query serves economics state.
+service Query {
+  rpc Budget(QueryBudgetRequest) returns (QueryBudgetResponse);
+  rpc Task(QueryTaskRequest) returns (QueryTaskResponse);
+  rpc Reward(QueryRewardRequest) returns (QueryRewardResponse);
+  rpc Goodness(QueryGoodnessRequest) returns (QueryGoodnessResponse);
+  rpc ProofsByDid(QueryProofsByDidRequest) returns (QueryProofsByDidResponse);
+  rpc BadgesByDid(QueryBadgesByDidRequest) returns (QueryBadgesByDidResponse);
+  rpc Reputation(QueryReputationRequest) returns (QueryReputationResponse);
+  rpc Eligibility(QueryEligibilityRequest) returns (QueryEligibilityResponse);
+}
+
+message QueryBudgetRequest {
+  string budget_id = 1;
+}
+message QueryBudgetResponse {
+  BudgetRecord budget = 1;
+}
+
+message QueryTaskRequest {
+  string task_id = 1;
+}
+message QueryTaskResponse {
+  ServiceTaskRecord task = 1;
+}
+
+message QueryRewardRequest {
+  string reward_id = 1;
+}
+message QueryRewardResponse {
+  RewardRecord reward = 1;
+}
+
+message QueryGoodnessRequest {
+  string did = 1;
+}
+message QueryGoodnessResponse {
+  GoodnessRecord goodness = 1;
+}
+
+message QueryProofsByDidRequest {
+  string did = 1;
+}
+message QueryProofsByDidResponse {
+  repeated ContributionProofRecord proofs = 1;
+}
+
+message QueryBadgesByDidRequest {
+  string did = 1;
+}
+message QueryBadgesByDidResponse {
+  repeated BadgeRecord badges = 1;
+}
+
+message QueryReputationRequest {
+  string did = 1;
+}
+message QueryReputationResponse {
+  ReputationRecord reputation = 1;
+}
+
+message QueryEligibilityRequest {
+  string did = 1;
+  bytes criteria_hash = 2;
+}
+message QueryEligibilityResponse {
+  EligibilityRecord eligibility = 1;
+}

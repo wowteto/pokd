@@ -1,0 +1,628 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+  POKD local devnet manager (tokenless, no staking).
+
+.DESCRIPTION
+  Initializes a multi-validator CometBFT network with a static validator set
+  defined in genesis. There is no gentx, no bond, and no native asset purchase.
+
+.PARAMETER Action
+  init    wipe and recreate node homes + shared genesis
+  start   start the nodes from existing homes
+  stop    stop nodes recorded in node.pid files
+  test    init, start, assert block production + validator set, stop
+  restart stop then start
+
+.EXAMPLE
+  pwsh scripts/localnet.ps1 -Action test
+#>
+param(
+    [int]$Nodes = 4,
+    [string]$ChainId = "pokd-localnet-1",
+    [ValidateSet("init", "start", "stop", "test", "authority-test", "per-test", "gov-test", "home-test", "restart")]
+    [string]$Action = "test"
+)
+
+$ErrorActionPreference = "Stop"
+
+$script:Root = Split-Path -Parent $PSScriptRoot
+$script:ChainDir = Join-Path $script:Root "chain"
+$script:NetDir = Join-Path $script:ChainDir "build/localnet"
+$script:Binary = Join-Path $script:ChainDir "build/pokdd.exe"
+$script:Perctl = Join-Path $script:ChainDir "build/perctl.exe"
+$script:Denom = "upokd"
+$script:GenesisAmount = "1000000000$($script:Denom)"
+
+function Invoke-Pokdd {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$CmdArgs)
+    # Use .NET Process directly: PowerShell 5.1 turns native stderr into a
+    # terminating error under ErrorActionPreference=Stop.
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $script:Binary
+    $psi.Arguments = ($CmdArgs | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $out = $proc.StandardOutput.ReadToEnd()
+    $err = $proc.StandardError.ReadToEnd()
+    $proc.WaitForExit()
+    if ($err) {
+        $kept = @($err -split "`r?`n" | Where-Object { $_ -and $_ -notmatch 'WARNING: sonic/ast' })
+        if ($kept.Count -gt 0) { Write-Host ($kept -join "`n") }
+    }
+    if ($proc.ExitCode -ne 0) { throw "pokdd $($CmdArgs -join ' ') failed with exit code $($proc.ExitCode)" }
+    return $out
+}
+
+function Get-NodeHome([int]$Index) { Join-Path $script:NetDir "node$Index" }
+
+function Get-Port([int]$Index, [int]$Base) { $Base + ($Index * 100) }
+
+function Replace-Literal {
+    param([string]$Path, [string]$Old, [string]$New)
+    $text = [System.IO.File]::ReadAllText($Path)
+    if (-not $text.Contains($Old)) { throw "expected '$Old' in $Path" }
+    [System.IO.File]::WriteAllText($Path, $text.Replace($Old, $New))
+}
+
+function Initialize-Network {
+    if (-not (Test-Path $script:Binary)) {
+        Push-Location $script:ChainDir
+        try { go build -o build/pokdd.exe ./cmd/pokdd } finally { Pop-Location }
+    }
+
+    if (Test-Path $script:NetDir) { Remove-Item -Recurse -Force $script:NetDir }
+    New-Item -ItemType Directory -Force -Path $script:NetDir | Out-Null
+
+    $accounts = @()
+    $nodeIds = @()
+
+    for ($i = 0; $i -lt $Nodes; $i++) {
+        $nodeHome = Get-NodeHome $i
+        Invoke-Pokdd init "node$i" --chain-id $ChainId --home $nodeHome | Out-Null
+        Invoke-Pokdd keys add validator --keyring-backend test --home $nodeHome | Out-Null
+        $accounts += (Invoke-Pokdd keys show validator -a --keyring-backend test --home $nodeHome).Trim()
+        $nodeIds += (Invoke-Pokdd comet show-node-id --home $nodeHome).Trim()
+
+        $rpc = Get-Port $i 26657
+        $p2p = Get-Port $i 26656
+        $proxy = Get-Port $i 26658
+        $grpc = Get-Port $i 9090
+
+        $cfg = Join-Path $nodeHome "config/config.toml"
+        Replace-Literal $cfg 'proxy_app = "tcp://127.0.0.1:26658"' "proxy_app = `"tcp://127.0.0.1:$proxy`""
+        Replace-Literal $cfg 'laddr = "tcp://127.0.0.1:26657"' "laddr = `"tcp://127.0.0.1:$rpc`""
+        Replace-Literal $cfg 'laddr = "tcp://0.0.0.0:26656"' "laddr = `"tcp://0.0.0.0:$p2p`""
+        # pprof binds a fixed port and failure is fatal; disable it on a devnet.
+        Replace-Literal $cfg 'pprof_laddr = "localhost:6060"' 'pprof_laddr = ""'
+        # All devnet nodes share 127.0.0.1; allow multiple connections from it.
+        Replace-Literal $cfg 'allow_duplicate_ip = false' 'allow_duplicate_ip = true'
+        Replace-Literal $cfg 'addr_book_strict = true' 'addr_book_strict = false'
+        $appCfg = Join-Path $nodeHome "config/app.toml"
+        Replace-Literal $appCfg 'address = "localhost:9090"' "address = `"localhost:$grpc`""
+        # IAVL fast-node migration corrupts versioned roots for entirely empty stores
+        # (e.g. feegrant before its first write), breaking historical queries.
+        Replace-Literal $appCfg 'iavl-disable-fastnode = false' 'iavl-disable-fastnode = true'
+    }
+
+    # Persistent peers (full mesh, localhost).
+    for ($i = 0; $i -lt $Nodes; $i++) {
+        $peers = @()
+        for ($j = 0; $j -lt $Nodes; $j++) {
+            if ($i -ne $j) { $peers += "$($nodeIds[$j])@127.0.0.1:$(Get-Port $j 26656)" }
+        }
+        $cfg = Join-Path (Get-NodeHome $i) "config/config.toml"
+        Replace-Literal $cfg 'persistent_peers = ""' "persistent_peers = `"$($peers -join ',')`""
+    }
+
+    # Genesis accounts on node0.
+    $node0 = Get-NodeHome 0
+    foreach ($account in $accounts) {
+        Invoke-Pokdd genesis add-genesis-account $account $script:GenesisAmount --home $node0 | Out-Null
+    }
+
+    # The validator set lives in x/authority genesis, not in CometBFT genesis.
+    # InitChain returns it as validator updates. No gentx and no staking exist.
+    $genPath = Join-Path $node0 "config/genesis.json"
+    $genesis = Get-Content $genPath -Raw | ConvertFrom-Json
+    $authorityValidators = @()
+    for ($i = 0; $i -lt $Nodes; $i++) {
+        $pv = Get-Content (Join-Path (Get-NodeHome $i) "config/priv_validator_key.json") -Raw | ConvertFrom-Json
+        $authorityValidators += [pscustomobject]@{
+            operator_id      = "did:pokd:local-op$i"
+            consensus_pubkey = $pv.pub_key.value
+            power            = "1"
+            moniker          = "node$i"
+            metadata_hash    = ""
+        }
+    }
+    $genesis.app_state.authority | Add-Member -NotePropertyName validators -NotePropertyValue $authorityValidators -Force
+    $genesis.app_state.authority.params.max_power_bps = 3000
+    # Bootstrap authority: node0's account. Later replaced by governance.
+    $genesis.app_state.authority.params | Add-Member -NotePropertyName authority -NotePropertyValue $accounts[0] -Force
+
+    # Identity: one local issuer and one holder, both controlled by node0.
+    $genesis.app_state.identity.params | Add-Member -NotePropertyName authority -NotePropertyValue $accounts[0] -Force
+    $genesis.app_state.identity | Add-Member -NotePropertyName issuers -NotePropertyValue @([pscustomobject]@{
+            did                  = "did:pokd:local-issuer"
+            name                 = "Local Issuer"
+            jurisdiction         = "CH"
+            profiles             = @("core", "contract")
+            controller_addresses = @($accounts[0])
+            status               = "active"
+            legal_doc_hash       = ""
+        }) -Force
+    $genesis.app_state.identity | Add-Member -NotePropertyName parties -NotePropertyValue @([pscustomobject]@{
+            did                  = "did:pokd:local-holder"
+            controller_addresses = @($accounts[0])
+        }) -Force
+
+    # Rights authority (governance/bootstrap).
+    $genesis.app_state.rights.params | Add-Member -NotePropertyName authority -NotePropertyValue $accounts[0] -Force
+
+    # Verification network parameters.
+    $genesis.app_state.verification.params | Add-Member -NotePropertyName authority -NotePropertyValue $accounts[0] -Force
+    $genesis.app_state.verification.params | Add-Member -NotePropertyName epoch_length -NotePropertyValue 100 -Force
+    $genesis.app_state.verification.params | Add-Member -NotePropertyName min_verifiers -NotePropertyValue 1 -Force
+    $genesis.app_state.verification.params | Add-Member -NotePropertyName max_tasks_per_block -NotePropertyValue 10 -Force
+
+    # Helper: set module params only when the module exists in genesis.
+    $setParams = {
+        param([string]$Mod, [hashtable]$Vals)
+        $m = $genesis.app_state.$Mod
+        if ($null -ne $m) {
+            if ($null -eq $m.params) { $m | Add-Member -NotePropertyName params -NotePropertyValue ([pscustomobject]@{}) -Force }
+            foreach ($k in $Vals.Keys) { $m.params | Add-Member -NotePropertyName $k -NotePropertyValue $Vals[$k] -Force }
+        }
+    }
+
+    # Sponsorship parameters.
+    & $setParams 'sponsorship' @{ authority = $accounts[0]; epoch_length = 100 }
+
+    # Settlement parameters and one mock provider (devnet only).
+    & $setParams 'settlement' @{ authority = $accounts[0] }
+    if ($null -ne $genesis.app_state.settlement) {
+        $genesis.app_state.settlement | Add-Member -NotePropertyName providers -NotePropertyValue @([pscustomobject]@{
+                provider_id    = "mock-bank"
+                name           = "Mock Bank (devnet)"
+                signer_address = $accounts[0]
+                status         = "active"
+                adapter_kind   = "mock"
+            }) -Force
+    }
+
+    # Economics and agent parameters.
+    & $setParams 'economics' @{ authority = $accounts[0] }
+    & $setParams 'agent' @{ authority = $accounts[0]; epoch_length = 100 }
+
+    # Governance: bootstrap authority is node0 on devnet; bodies and members are
+    # seeded so proposals can be exercised end-to-end.
+    & $setParams 'governance' @{ authority = $accounts[0]; voting_period_blocks = 20; timelock_blocks = 5; emergency_duration_blocks = 50 }
+    $gov = $genesis.app_state.governance
+    if ($null -ne $gov) {
+        $gov | Add-Member -NotePropertyName bodies -NotePropertyValue @(
+            [pscustomobject]@{ body_id = "protocol"; name = "Protocol Council"; mandate = "protocol"; quorum_bps = 5000; threshold_bps = 6667; status = "active" },
+            [pscustomobject]@{ body_id = "security"; name = "Security Committee"; mandate = "security"; quorum_bps = 5000; threshold_bps = 6667; status = "active" },
+            [pscustomobject]@{ body_id = "oversight"; name = "Oversight Board"; mandate = "oversight"; quorum_bps = 5000; threshold_bps = 6667; status = "active" }
+        ) -Force
+        $gov | Add-Member -NotePropertyName members -NotePropertyValue @(
+            [pscustomobject]@{ did = "did:pokd:gov-protocol"; body_id = "protocol"; controller_address = $accounts[0]; status = "active"; conflict_disclosure_hash = "" },
+            [pscustomobject]@{ did = "did:pokd:gov-security"; body_id = "security"; controller_address = $accounts[0]; status = "active"; conflict_disclosure_hash = "" },
+            [pscustomobject]@{ did = "did:pokd:gov-oversight"; body_id = "oversight"; controller_address = $accounts[0]; status = "active"; conflict_disclosure_hash = "" }
+        ) -Force
+    }
+
+    # Node capital parameters.
+    & $setParams 'nodecapital' @{ authority = $accounts[0] }
+    $json = $genesis | ConvertTo-Json -Depth 100
+    [System.IO.File]::WriteAllText($genPath, $json)
+
+    for ($i = 1; $i -lt $Nodes; $i++) {
+        Copy-Item $genPath (Join-Path (Get-NodeHome $i) "config/genesis.json") -Force
+    }
+
+    Write-Host "Initialized $Nodes-node devnet at $script:NetDir"
+    Write-Host "Chain ID: $ChainId  Validators: $Nodes  Power: 1 each"
+}
+
+function Start-Network {
+    $started = @()
+    for ($i = 0; $i -lt $Nodes; $i++) {
+        $nodeHome = Get-NodeHome $i
+        if (-not (Test-Path (Join-Path $nodeHome "config/genesis.json"))) {
+            throw "node$i is not initialized; run -Action init first"
+        }
+        $stdout = Join-Path $nodeHome "node.log"
+        $stderr = Join-Path $nodeHome "node.err.log"
+        $proc = Start-Process -FilePath $script:Binary -ArgumentList @("start", "--home", $nodeHome) `
+            -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        Set-Content (Join-Path $nodeHome "node.pid") $proc.Id
+        $started += $proc.Id
+        Write-Host "node$i started (pid $($proc.Id), rpc $(Get-Port $i 26657))"
+        # Stagger startups so later nodes dial listeners that already exist.
+        # CometBFT backs off aggressively after a failed dial.
+        if ($i -lt ($Nodes - 1)) { Start-Sleep -Seconds 3 }
+    }
+    return $started
+}
+
+function Stop-Network {
+    for ($i = 0; $i -lt $Nodes; $i++) {
+        $pidFile = Join-Path (Get-NodeHome $i) "node.pid"
+        if (Test-Path $pidFile) {
+            $nodePid = [int](Get-Content $pidFile -Raw).Trim()
+            Stop-Process -Id $nodePid -Force -ErrorAction SilentlyContinue
+            Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Start-Sleep -Seconds 2
+    Write-Host "Stopped devnet nodes"
+}
+
+function Test-Network {
+    $started = Start-Network
+    try {
+        $rpc = Get-Port 0 26657
+        $height = 0
+        for ($attempt = 0; $attempt -lt 90; $attempt++) {
+            Start-Sleep -Seconds 2
+            try {
+                $status = Invoke-RestMethod "http://127.0.0.1:$rpc/status" -TimeoutSec 2
+                $height = [int64]$status.result.sync_info.latest_block_height
+                if ($height -ge 5) { break }
+            } catch { }
+        }
+        if ($height -lt 5) {
+            throw "network did not reach height 5 (last height: $height)"
+        }
+
+        $validators = @((Invoke-RestMethod "http://127.0.0.1:$rpc/validators" -TimeoutSec 5).result.validators)
+        if ($validators.Count -ne $Nodes) {
+            throw "expected $Nodes validators, got $($validators.Count)"
+        }
+        foreach ($validator in $validators) {
+            if ([int64]$validator.voting_power -ne 1) {
+                throw "expected voting power 1, got $($validator.voting_power)"
+            }
+        }
+
+        $status = Invoke-RestMethod "http://127.0.0.1:$rpc/status" -TimeoutSec 5
+        if ($status.result.sync_info.catching_up) { throw "node0 is still catching up" }
+
+        Write-Host "PASS: height=$height validators=$($validators.Count) power=1 each chain_id=$($status.result.node_info.network)"
+    } finally {
+        Stop-Network
+    }
+}
+
+function Get-NodePubkey([int]$Index) {
+    return (Get-Content (Join-Path (Get-NodeHome $Index) "config/priv_validator_key.json") -Raw | ConvertFrom-Json).pub_key.value
+}
+
+function Wait-Rpc([string]$Url, [scriptblock]$Check, [int]$Attempts = 60) {
+    for ($attempt = 0; $attempt -lt $Attempts; $attempt++) {
+        Start-Sleep -Seconds 2
+        try {
+            $value = & $Check
+            if ($null -ne $value) { return $value }
+        } catch { }
+    }
+    throw "condition not met at $Url after $Attempts attempts"
+}
+
+function Submit-AuthorityTx([string[]]$TxArgs) {
+    $nodeHome = Get-NodeHome 0
+    $rpc = Get-Port 0 26657
+    $cliArgs = @("tx", "authority") + $TxArgs + @(
+        "--from", "validator", "--keyring-backend", "test", "--home", $nodeHome,
+        "--chain-id", $ChainId, "--node", "tcp://127.0.0.1:$rpc",
+        "--yes", "--gas", "auto", "--gas-adjustment", "1.5", "--fees", "0upokd",
+        "--output", "json"
+    )
+    $raw = Invoke-Pokdd @cliArgs
+    $resp = $raw | ConvertFrom-Json
+    if ($resp.code -ne 0) { throw "tx rejected: code=$($resp.code) log=$($resp.raw_log)" }
+    Write-Host "tx submitted: $($resp.txhash)"
+    return $resp.txhash
+}
+
+function Get-RpcValidators([int]$NodeIndex) {
+    $rpc = Get-Port $NodeIndex 26657
+    return @((Invoke-RestMethod "http://127.0.0.1:$rpc/validators" -TimeoutSec 5).result.validators)
+}
+
+function Test-AuthorityUpdates {
+    Start-Network | Out-Null
+    try {
+        Wait-Rpc "http://127.0.0.1:$(Get-Port 0 26657)/status" {
+            $st = Invoke-RestMethod "http://127.0.0.1:$(Get-Port 0 26657)/status" -TimeoutSec 2
+            if ([int64]$st.result.sync_info.latest_block_height -ge 3) { $st } else { $null }
+        } | Out-Null
+
+        $op3Key = Get-NodePubkey 3
+
+        # 1. Removal: op3 leaves the CometBFT set (power 0 update).
+        Submit-AuthorityTx @("remove-validator", "--operator-id", "did:pokd:local-op3") | Out-Null
+        Wait-Rpc "validators" {
+            $vals = Get-RpcValidators 0
+            if ($vals.Count -eq ($Nodes - 1) -and -not ($vals | Where-Object { $_.pub_key.value -eq $op3Key })) { $vals } else { $null }
+        } | Out-Null
+        Write-Host "removal applied: validator count $($Nodes - 1)"
+
+        # 2. Re-admission with the same consensus key.
+        Submit-AuthorityTx @("add-validator", "--operator-id", "did:pokd:local-op3",
+            "--consensus-pubkey", $op3Key, "--power", "1", "--moniker", "node3") | Out-Null
+        Wait-Rpc "validators" {
+            $vals = Get-RpcValidators 0
+            $v = $vals | Where-Object { $_.pub_key.value -eq $op3Key }
+            if ($vals.Count -eq $Nodes -and $v -and [int64]$v.voting_power -eq 1) { $vals } else { $null }
+        } | Out-Null
+        Write-Host "re-admission applied: validator count $Nodes"
+
+        Write-Host "PASS: authority runtime updates (removal + admission) verified end-to-end"
+    } finally {
+        Stop-Network
+    }
+}
+
+function Invoke-Perctl {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$CmdArgs)
+    $out = & $script:Perctl @CmdArgs
+    if ($LASTEXITCODE -ne 0) { throw "perctl $($CmdArgs -join ' ') failed" }
+    return $out
+}
+
+function Submit-RightsTx([string[]]$TxArgs) {
+    $nodeHome = Get-NodeHome 0
+    $rpc = Get-Port 0 26657
+    $cliArgs = @("tx", "rights") + $TxArgs + @(
+        "--from", "validator", "--keyring-backend", "test", "--home", $nodeHome,
+        "--chain-id", $ChainId, "--node", "tcp://127.0.0.1:$rpc",
+        "--yes", "--gas", "auto", "--gas-adjustment", "1.5", "--fees", "0upokd",
+        "--output", "json"
+    )
+    $raw = Invoke-Pokdd @cliArgs
+    $resp = $raw | ConvertFrom-Json
+    if ($resp.code -ne 0) { throw "rights tx rejected: code=$($resp.code) log=$($resp.raw_log)" }
+    Write-Host "rights tx submitted: $($resp.txhash)"
+}
+
+function Get-RightState([string]$RightsID) {
+    $nodeHome = Get-NodeHome 0
+    $rpc = Get-Port 0 26657
+    $raw = Invoke-Pokdd query rights right $RightsID --home $nodeHome --node "tcp://127.0.0.1:$rpc" --output json
+    return ($raw | ConvertFrom-Json).right.state
+}
+
+function Wait-RightState([string]$RightsID, [string]$Expected) {
+    Wait-Rpc "right $RightsID" {
+        try {
+            $state = Get-RightState $RightsID
+            if ($state -eq $Expected) { $state } else { $null }
+        } catch { $null }
+    } | Out-Null
+}
+
+function Test-RightsFlow {
+    if (-not (Test-Path $script:Perctl)) {
+        go build -o build/perctl.exe ./cmd/perctl
+    }
+    Start-Network | Out-Null
+    try {
+        Wait-Rpc "http://127.0.0.1:$(Get-Port 0 26657)/status" {
+            $st = Invoke-RestMethod "http://127.0.0.1:$(Get-Port 0 26657)/status" -TimeoutSec 2
+            if ([int64]$st.result.sync_info.latest_block_height -ge 3) { $st } else { $null }
+        } | Out-Null
+
+        $definition = (Invoke-Perctl build-definition --issuer did:pokd:local-issuer --holder did:pokd:local-holder `
+                --permissions "view,exercise" --revokers "issuer,holder").Trim()
+        $rightsID = (Invoke-Perctl id --definition $definition).Trim()
+        Write-Host "rights id: $rightsID"
+
+        Submit-RightsTx @("issue-right", "--definition", $definition)
+        Wait-RightState $rightsID "issued"
+        Write-Host "state: issued"
+
+        Submit-RightsTx @("activate-right", "--definition", $definition, "--action-seq", "1")
+        Wait-RightState $rightsID "active"
+        Write-Host "state: active"
+
+        Submit-RightsTx @("exercise-right", "--definition", $definition, "--action-seq", "2")
+        Wait-RightState $rightsID "approved"
+        Write-Host "state: approved"
+
+        Write-Host "PASS: PER issue -> activate -> exercise verified end-to-end on a live network"
+    } finally {
+        Stop-Network
+    }
+}
+
+function Submit-GovTx([string[]]$TxArgs) {
+    $nodeHome = Get-NodeHome 0
+    $rpc = Get-Port 0 26657
+    $cliArgs = @("tx", "governance") + $TxArgs + @(
+        "--from", "validator", "--keyring-backend", "test", "--home", $nodeHome,
+        "--chain-id", $ChainId, "--node", "tcp://127.0.0.1:$rpc",
+        "--yes", "--gas", "400000", "--fees", "0upokd",
+        "--output", "json"
+    )
+    # Early-chain state load can race CLI account queries; retry a few times.
+    $lastError = $null
+    for ($attempt = 1; $attempt -le 6; $attempt++) {
+        try {
+            $raw = Invoke-Pokdd @cliArgs
+            $resp = $raw | ConvertFrom-Json
+            if ($resp.code -ne 0) { throw "gov tx rejected: code=$($resp.code) log=$($resp.raw_log)" }
+            Write-Host "gov tx submitted: $($resp.txhash)"
+            return
+        } catch {
+            $lastError = $_
+            Start-Sleep -Seconds 3
+        }
+    }
+    throw "gov tx failed after retries: $($TxArgs -join ' '): $lastError"
+}
+
+function Get-ProposalState([string]$ID) {
+    $nodeHome = Get-NodeHome 0
+    $rpc = Get-Port 0 26657
+    $raw = Invoke-Pokdd query governance proposal $ID --home $nodeHome --node "tcp://127.0.0.1:$rpc" --output json
+    return ($raw | ConvertFrom-Json).proposal
+}
+
+function Test-GovernanceFlow {
+    Start-Network | Out-Null
+    try {
+        Wait-Rpc "http://127.0.0.1:$(Get-Port 0 26657)/status" {
+            $st = Invoke-RestMethod "http://127.0.0.1:$(Get-Port 0 26657)/status" -TimeoutSec 2
+            if ([int64]$st.result.sync_info.latest_block_height -ge 5) { $st } else { $null }
+        } | Out-Null
+
+        $hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        Submit-GovTx @("submit-proposal", "--proposal-id", "gov-test-1", "--body-id", "protocol",
+            "--kind", "parameter", "--title-hash", $hash, "--description-hash", $hash,
+            "--action-type", "none", "--action-payload", "7b7d", "--conflict-disclosure-hash", $hash)
+
+        Submit-GovTx @("vote", "--proposal-id", "gov-test-1", "--vote", "yes", "--reason-hash", $hash)
+
+        Wait-Rpc "proposal passed" {
+            $p = Get-ProposalState "gov-test-1"
+            if ($p.status -eq "passed") { $p } else { $null }
+        } | Out-Null
+        Write-Host "proposal passed after voting period"
+
+        Wait-Rpc "timelock elapsed" {
+            $p = Get-ProposalState "gov-test-1"
+            $st = Invoke-RestMethod "http://127.0.0.1:$(Get-Port 0 26657)/status" -TimeoutSec 2
+            $h = [int64]$st.result.sync_info.latest_block_height
+            if ($h -ge [int64]$p.execute_after_height) { $p } else { $null }
+        } | Out-Null
+
+        Submit-GovTx @("execute-proposal", "--proposal-id", "gov-test-1")
+
+        Wait-Rpc "proposal executed" {
+            $p = Get-ProposalState "gov-test-1"
+            if ($p.status -eq "executed") { $p } else { $null }
+        } | Out-Null
+        Write-Host "PASS: governance proposal -> vote -> timelock -> execute verified end-to-end"
+    } finally {
+        Stop-Network
+    }
+}
+
+function Test-HomeNode {
+    $homeNodeDir = Join-Path $script:Root "node/home"
+    $configPath = Join-Path $homeNodeDir "build/home-node.json"
+    New-Item -ItemType Directory -Force -Path (Join-Path $homeNodeDir "build") | Out-Null
+
+    Push-Location $homeNodeDir
+    try {
+        go build -o build/pokd-home.exe ./cmd/pokd-home
+        if ($LASTEXITCODE -ne 0) { throw "pokd-home build failed" }
+        $cfg = @{
+            node_id           = "home-1"
+            operator_did      = "did:pokd:local-issuer"
+            cli_path          = $script:Binary
+            chain_home        = (Get-NodeHome 0)
+            chain_id          = $ChainId
+            node              = "tcp://127.0.0.1:26657"
+            account           = "validator"
+            keyring_backend   = "test"
+            rpc_url           = "http://127.0.0.1:26657"
+            listen            = "127.0.0.1:9099"
+            services          = @("rpc", "availability")
+            region            = "local"
+            node_type         = "home"
+            admin_api_key     = "devnet-admin-key"
+            register_on_start = $false
+        } | ConvertTo-Json -Depth 5
+        [System.IO.File]::WriteAllText($configPath, $cfg)
+    } finally {
+        Pop-Location
+    }
+
+    Start-Network | Out-Null
+    $daemon = $null
+    try {
+        Wait-Rpc "http://127.0.0.1:$(Get-Port 0 26657)/status" {
+            $st = Invoke-RestMethod "http://127.0.0.1:$(Get-Port 0 26657)/status" -TimeoutSec 2
+            if ([int64]$st.result.sync_info.latest_block_height -ge 12) { $st } else { $null }
+        } | Out-Null
+
+        $daemon = Start-Process -FilePath (Join-Path $homeNodeDir "build/pokd-home.exe") `
+            -ArgumentList "-config", $configPath -PassThru -NoNewWindow `
+            -RedirectStandardOutput (Join-Path $homeNodeDir "build/pokd-home.log") `
+            -RedirectStandardError (Join-Path $homeNodeDir "build/pokd-home.err.log")
+        Write-Host "home node daemon started (pid $($daemon.Id))"
+
+        $health = $null
+        for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Seconds 2
+            try {
+                $health = Invoke-RestMethod "http://127.0.0.1:9099/health" -TimeoutSec 3
+                break
+            } catch { }
+        }
+        if ($null -eq $health) {
+            Get-Content (Join-Path $homeNodeDir "build/pokd-home.err.log") -Tail 5 -ErrorAction SilentlyContinue
+            throw "home node daemon health check failed"
+        }
+        Write-Host "health: chain=$($health.chain_id) height=$($health.height)"
+
+        $reg = Invoke-RestMethod -Uri "http://127.0.0.1:9099/register" -Method Post `
+            -Headers @{ "X-Admin-Key" = "devnet-admin-key" } -TimeoutSec 120
+        Write-Host "registration: created=$($reg.created) node=$($reg.node_id)"
+
+        $node = $null
+        $lastError = $null
+        for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 2
+            try {
+                $candidate = Invoke-RestMethod "http://127.0.0.1:9099/node" -TimeoutSec 15
+                if ($candidate.node_id -eq "home-1") { $node = $candidate; break }
+            } catch { $lastError = $_.Exception.Message }
+        }
+        if ($null -eq $node) { Write-Host "last /node error: $lastError" }
+        if ($null -eq $node) {
+            if ($reg.txhash) {
+                $txOut = Invoke-Pokdd query tx $reg.txhash --home (Get-NodeHome 0) --node "tcp://127.0.0.1:$(Get-Port 0 26657)" --output json
+                Write-Host "tx result height: $((($txOut | ConvertFrom-Json)).height)"
+            }
+            $diag = & $script:Binary query nodecapital node home-1 --home (Get-NodeHome 0) --node "tcp://127.0.0.1:$(Get-Port 0 26657)" --output json 2>&1 | Out-String
+            Write-Host "direct query output: $diag"
+            throw "registered node never became queryable on-chain"
+        }
+        if ($node.node_id -ne "home-1") { throw "unexpected node record: $($node | ConvertTo-Json -Compress)" }
+        if ($node.operator_did -ne "did:pokd:local-issuer") { throw "unexpected operator: $($node.operator_did)" }
+
+        $metrics = Invoke-RestMethod "http://127.0.0.1:9099/metrics" -TimeoutSec 5
+        if ($metrics -notmatch 'pokd_home_node_registered 1') { throw "metrics missing registered=1" }
+
+        Write-Host "PASS: home node daemon registered and queryable on-chain (node_type=$($node.node_type), status=$($node.status))"
+    } finally {
+        if ($daemon) { Stop-Process -Id $daemon.Id -Force -ErrorAction SilentlyContinue }
+        Stop-Network
+    }
+}
+
+Push-Location $script:ChainDir
+try {
+    switch ($Action) {
+        "init" { Initialize-Network }
+        "start" { Start-Network | Out-Null }
+        "stop" { Stop-Network }
+        "restart" { Stop-Network; Start-Network | Out-Null }
+        "test" { Initialize-Network; Test-Network }
+        "authority-test" { Initialize-Network; Test-AuthorityUpdates }
+        "per-test" { Initialize-Network; Test-RightsFlow }
+        "gov-test" { Initialize-Network; Test-GovernanceFlow }
+        "home-test" { Initialize-Network; Test-HomeNode }
+    }
+} finally {
+    Pop-Location
+}
+
+

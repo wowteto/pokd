@@ -1,0 +1,167 @@
+syntax = "proto3";
+
+package pokd.nodecapital.v1;
+
+import "cosmos/msg/v1/msg.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/nodecapital/types";
+
+// Msg defines node-capital messages.
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  rpc RegisterNode(MsgRegisterNode) returns (MsgRegisterNodeResponse);
+  rpc UpdateNodeStatus(MsgUpdateNodeStatus) returns (MsgUpdateNodeStatusResponse);
+  rpc PublishProject(MsgPublishProject) returns (MsgPublishProjectResponse);
+  rpc CloseProject(MsgCloseProject) returns (MsgCloseProjectResponse);
+  rpc RecordSupportIntent(MsgRecordSupportIntent) returns (MsgRecordSupportIntentResponse);
+  rpc CreateOrder(MsgCreateOrder) returns (MsgCreateOrderResponse);
+  rpc AcceptOrder(MsgAcceptOrder) returns (MsgAcceptOrderResponse);
+  rpc CompleteOrder(MsgCompleteOrder) returns (MsgCompleteOrderResponse);
+  rpc AcceptDelivery(MsgAcceptDelivery) returns (MsgAcceptDeliveryResponse);
+  rpc RecordRevenue(MsgRecordRevenue) returns (MsgRecordRevenueResponse);
+  rpc LinkRevenueSettlement(MsgLinkRevenueSettlement) returns (MsgLinkRevenueSettlementResponse);
+  rpc MarkRevenueSettled(MsgMarkRevenueSettled) returns (MsgMarkRevenueSettledResponse);
+  rpc UpdatePerformance(MsgUpdatePerformance) returns (MsgUpdatePerformanceResponse);
+}
+
+message MsgRegisterNode {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string node_id = 2;
+  string operator_did = 3;
+  string node_type = 4;
+  repeated string services = 5;
+  string region = 6;
+}
+message MsgRegisterNodeResponse {}
+
+message MsgUpdateNodeStatus {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string node_id = 2;
+  string status = 3;
+}
+message MsgUpdateNodeStatusResponse {}
+
+message MsgPublishProject {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string project_id = 2;
+  string operator_did = 3;
+  string node_id = 4;
+  string node_type = 5;
+  bytes title_hash = 6;
+  bytes equipment_hash = 7;
+  int64 budget_amount = 8;
+  string currency = 9;
+  bytes use_of_funds_hash = 10;
+  bytes operations_plan_hash = 11;
+  bytes service_capacity_hash = 12;
+  bytes customer_proof_hash = 13;
+  bytes operating_cost_hash = 14;
+  bytes risk_disclosure_hash = 15;
+  bytes exit_terms_hash = 16;
+  repeated string support_types = 17;
+  bytes legal_review_hash = 18;
+}
+message MsgPublishProjectResponse {}
+
+message MsgCloseProject {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string project_id = 2;
+}
+message MsgCloseProjectResponse {}
+
+message MsgRecordSupportIntent {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string intent_id = 2;
+  string project_id = 3;
+  string supporter_did = 4;
+  string support_type = 5;
+  int64 amount = 6;
+  string currency = 7;
+  bytes terms_hash = 8;
+}
+message MsgRecordSupportIntentResponse {}
+
+message MsgCreateOrder {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string order_id = 2;
+  string customer_did = 3;
+  string node_id = 4;
+  string service_type = 5;
+  string budget_id = 6;
+  int64 amount = 7;
+  string currency = 8;
+}
+message MsgCreateOrderResponse {}
+
+message MsgAcceptOrder {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string order_id = 2;
+}
+message MsgAcceptOrderResponse {}
+
+message MsgCompleteOrder {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string order_id = 2;
+  string proof_id = 3;
+}
+message MsgCompleteOrderResponse {}
+
+message MsgAcceptDelivery {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string order_id = 2;
+}
+message MsgAcceptDeliveryResponse {}
+
+message MsgRecordRevenue {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string revenue_id = 2;
+  string order_id = 3;
+  int64 gross_amount = 4;
+  int64 operating_cost = 5;
+  int64 reserve = 6;
+  uint32 operator_bps = 7;
+  uint32 backer_bps = 8;
+  int64 tax_amount = 9;
+}
+message MsgRecordRevenueResponse {}
+
+message MsgLinkRevenueSettlement {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string revenue_id = 2;
+  string settlement_id = 3;
+}
+message MsgLinkRevenueSettlementResponse {}
+
+message MsgMarkRevenueSettled {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string revenue_id = 2;
+}
+message MsgMarkRevenueSettledResponse {}
+
+message MsgUpdatePerformance {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string node_id = 2;
+  uint32 uptime_bps = 3;
+  int64 latency_ms = 4;
+  uint32 accuracy_bps = 5;
+  uint32 task_completion_bps = 6;
+  uint32 security_bps = 7;
+  uint32 reliability_bps = 8;
+  uint32 cost_efficiency_bps = 9;
+  uint64 disputes_count = 10;
+}
+message MsgUpdatePerformanceResponse {}

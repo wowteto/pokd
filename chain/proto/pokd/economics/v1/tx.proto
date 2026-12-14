@@ -1,0 +1,172 @@
+syntax = "proto3";
+
+package pokd.economics.v1;
+
+import "cosmos/msg/v1/msg.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/economics/types";
+
+// Msg defines node economics messages.
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  rpc RegisterBudget(MsgRegisterBudget) returns (MsgRegisterBudgetResponse);
+  rpc RevokeBudget(MsgRevokeBudget) returns (MsgRevokeBudgetResponse);
+  rpc AwardGoodnessPoints(MsgAwardGoodnessPoints) returns (MsgAwardGoodnessPointsResponse);
+  rpc SubmitContributionProof(MsgSubmitContributionProof) returns (MsgSubmitContributionProofResponse);
+  rpc DefineServiceTask(MsgDefineServiceTask) returns (MsgDefineServiceTaskResponse);
+  rpc AcceptServiceTask(MsgAcceptServiceTask) returns (MsgAcceptServiceTaskResponse);
+  rpc CompleteServiceTask(MsgCompleteServiceTask) returns (MsgCompleteServiceTaskResponse);
+  rpc EvaluateServiceTask(MsgEvaluateServiceTask) returns (MsgEvaluateServiceTaskResponse);
+  rpc IssueServiceReward(MsgIssueServiceReward) returns (MsgIssueServiceRewardResponse);
+  rpc LinkRewardSettlement(MsgLinkRewardSettlement) returns (MsgLinkRewardSettlementResponse);
+  rpc MarkRewardSettled(MsgMarkRewardSettled) returns (MsgMarkRewardSettledResponse);
+  rpc AwardBadge(MsgAwardBadge) returns (MsgAwardBadgeResponse);
+  rpc RevokeBadge(MsgRevokeBadge) returns (MsgRevokeBadgeResponse);
+  rpc UpdateReputation(MsgUpdateReputation) returns (MsgUpdateReputationResponse);
+  rpc EvaluateEligibility(MsgEvaluateEligibility) returns (MsgEvaluateEligibilityResponse);
+}
+
+message MsgRegisterBudget {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string budget_id = 2;
+  string holder_did = 3;
+  string funding_source = 4;
+  bytes funding_evidence_hash = 5;
+  string currency = 6;
+  int64 total_amount = 7;
+  int64 expires_at_unix = 8;
+  string audit_contact_hash = 9;
+}
+message MsgRegisterBudgetResponse {}
+
+message MsgRevokeBudget {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string budget_id = 2;
+}
+message MsgRevokeBudgetResponse {}
+
+message MsgAwardGoodnessPoints {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string did = 2;
+  uint64 amount = 3;
+  bytes reason_hash = 4;
+}
+message MsgAwardGoodnessPointsResponse {}
+
+message MsgSubmitContributionProof {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string did = 2;
+  string kind = 3;
+  bytes evidence_hash = 4;
+  string task_id = 5;
+  uint64 epoch = 6;
+  bytes verifier_pubkey = 7;
+}
+message MsgSubmitContributionProofResponse {
+  string proof_id = 1;
+}
+
+message MsgDefineServiceTask {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string task_id = 2;
+  string budget_id = 3;
+  bytes title_hash = 4;
+  bytes acceptance_hash = 5;
+  int64 reward_amount = 6;
+  string currency = 7;
+  string evaluator_did = 8;
+  string contributor_did = 9;
+}
+message MsgDefineServiceTaskResponse {}
+
+message MsgAcceptServiceTask {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string task_id = 2;
+}
+message MsgAcceptServiceTaskResponse {}
+
+message MsgCompleteServiceTask {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string task_id = 2;
+  string proof_id = 3;
+}
+message MsgCompleteServiceTaskResponse {}
+
+message MsgEvaluateServiceTask {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string task_id = 2;
+  bool approved = 3;
+}
+message MsgEvaluateServiceTaskResponse {}
+
+message MsgIssueServiceReward {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string reward_id = 2;
+  string task_id = 3;
+  string rights_id = 4;
+}
+message MsgIssueServiceRewardResponse {}
+
+message MsgLinkRewardSettlement {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string reward_id = 2;
+  string settlement_id = 3;
+}
+message MsgLinkRewardSettlementResponse {}
+
+message MsgMarkRewardSettled {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string reward_id = 2;
+}
+message MsgMarkRewardSettledResponse {}
+
+message MsgAwardBadge {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string badge_id = 2;
+  string did = 3;
+  string badge_type = 4;
+  bytes criteria_hash = 5;
+}
+message MsgAwardBadgeResponse {}
+
+message MsgRevokeBadge {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string badge_id = 2;
+}
+message MsgRevokeBadgeResponse {}
+
+message MsgUpdateReputation {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string did = 2;
+  uint64 earned_points = 3;
+  uint64 invalid_count = 4;
+  bytes evidence_hash = 5;
+}
+message MsgUpdateReputationResponse {}
+
+message MsgEvaluateEligibility {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string did = 2;
+  bytes criteria_hash = 3;
+  uint64 min_proofs = 4;
+}
+message MsgEvaluateEligibilityResponse {
+  bool eligible = 1;
+  uint64 proofs_count = 2;
+}

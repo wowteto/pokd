@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package pokd.rights.v1;
+
+import "pokd/rights/v1/rights.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/rights/types";
+
+// Query serves rights registry state.
+service Query {
+  rpc Right(QueryRightRequest) returns (QueryRightResponse);
+  rpc Composition(QueryCompositionRequest) returns (QueryCompositionResponse);
+  rpc Delegation(QueryDelegationRequest) returns (QueryDelegationResponse);
+  rpc RightsByHolder(QueryRightsByHolderRequest) returns (QueryRightsByHolderResponse);
+}
+
+message QueryRightRequest {
+  string rights_id = 1;
+}
+message QueryRightResponse {
+  RightsRecord right = 1;
+}
+
+message QueryCompositionRequest {
+  string aggregate_id = 1;
+}
+message QueryCompositionResponse {
+  CompositionRecord composition = 1;
+}
+
+message QueryDelegationRequest {
+  string delegation_id = 1;
+}
+message QueryDelegationResponse {
+  DelegationRecord delegation = 1;
+}
+
+message QueryRightsByHolderRequest {
+  string holder_ref = 1;
+}
+message QueryRightsByHolderResponse {
+  repeated RightsRecord rights = 1;
+}

@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package pokd.agent.v1;
+
+import "pokd/agent/v1/agent.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/agent/types";
+
+// GenesisState is the initial agent state.
+message GenesisState {
+  Params params = 1;
+  repeated AgentRecord agents = 2;
+  repeated DelegationRecord delegations = 3;
+  repeated ApprovalRecord approvals = 4;
+  repeated AuditRecord audit = 5;
+}

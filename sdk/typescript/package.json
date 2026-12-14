@@ -1,0 +1,13 @@
+{
+  "name": "@pokd/sdk",
+  "version": "0.1.0",
+  "description": "Minimal TypeScript/JavaScript client for a POKD node (CometBFT JSON-RPC).",
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}

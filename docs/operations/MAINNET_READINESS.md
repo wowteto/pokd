@@ -1,0 +1,82 @@
+# POKD Mainnet Readiness
+
+Version: 1.0 · Honest status: **NOT mainnet ready**. This document is the gate
+checklist that must be satisfied before any mainnet claim.
+
+Legend: **DONE** (evidence in repo) · **PARTIAL** · **BLOCKED** (external party,
+hardware or legal review required) · **NOT STARTED**. POKD never marks a gate
+done by documentation alone.
+
+## 1. Engineering gates
+
+| # | Gate | Status | Evidence / remaining work |
+| --- | --- | --- | --- |
+| E1 | All modules compile and unit tests pass | DONE | `go test ./...` in `chain/`, `per/`, `sdk/go/`, `services/settlement-adapters/`, `node/home/` |
+| E2 | Local 4-validator network produces finalized blocks | DONE | `scripts/localnet.ps1 -Action test` |
+| E3 | Live PER lifecycle | DONE (devnet) | `-Action per-test` |
+| E4 | Live governance lifecycle | DONE (devnet) | `-Action gov-test` |
+| E5 | Authority runtime updates | DONE (devnet) | `-Nodes 5 -Action authority-test` |
+| E6 | Home Node registers and is queryable | DONE | `-Action home-test` |
+| E7 | Dependency vulnerability scan | PARTIAL | `docs/security/GOVULNCHECK_REPORT.md`: x/net advisories fixed by upgrade; 6 stdlib advisories need Go ≥1.27.5 (local MSI needs elevation); 1 unfixable upstream openpgp advisory tracked |
+| E8 | CI pipeline (format, vet, tests, vuln scan) | DONE | `.github/workflows/ci.yml` |
+| E9 | Reproducible release builds + checksums | NOT STARTED | needs release tooling/signing |
+| E10 | State export/import and upgrade migration tests | PARTIAL | export implemented; coordinated-upgrade rehearsal missing |
+| E11 | Fuzz/property tests for PER canonicalization and keepers | PARTIAL | property-style unit tests exist; fuzzing harness missing |
+| E12 | Load/soak test and published measurements | NOT STARTED | no benchmark numbers are claimed |
+
+## 2. Security gates
+
+| # | Gate | Status | Notes |
+| --- | --- | --- | --- |
+| S1 | Independent security audit | BLOCKED | Requires an external auditor. Must not be self-certified. |
+| S2 | Audit findings fixed and re-tested | NOT STARTED | follows S1 |
+| S3 | Threat model current | DONE | `THREAT_MODEL.md`, `NODE_CAPITAL_THREAT_MODEL.md` |
+| S4 | Secret scanning + key hygiene | DONE | no key material committed; `.gitignore` covers keys/builds |
+| S5 | Incident response runbook | DONE | `docs/operations/TESTNET_RUNBOOK.md` |
+| S6 | Bug bounty / disclosure channel | PARTIAL | policy in `SECURITY.md`; public channel pending |
+
+## 3. Consensus and operations gates
+
+| # | Gate | Status | Notes |
+| --- | --- | --- | --- |
+| C1 | Multi-party authority keys (no single dev key) | BLOCKED | Requires a real key ceremony with independent holders |
+| C2 | Independent validator operators admitted | BLOCKED | Requires external participants |
+| C3 | Public testnet with monitoring/explorer | NOT STARTED | local devnet only; explorer is static devnet UI |
+| C4 | Validator admission process published | DONE | `CONSENSUS_SPEC.md` §4 (permissioned, documented) |
+| C5 | Honest decentralization statement | DONE | permissioned set, no economic security claimed |
+| C6 | Equivocation evidence handling in `x/authority` | NOT STARTED | documented future work |
+
+## 4. Mobile gates
+
+| # | Gate | Status | Notes |
+| --- | --- | --- | --- |
+| M1 | Android verifier sources + APK build | DONE | Gradle `assembleDebug` succeeded in an ASCII path |
+| M2 | JVM tests for canonical bytes, vote sign bytes, commit verification | DONE | `mobile/android/app/src/test` |
+| M3 | Real device/emulator end-to-end | BLOCKED | no hypervisor acceleration or device in this environment |
+| M4 | Attestation submission from device | PARTIAL | app signs; Cosmos tx encoding from Kotlin not yet wired |
+| M5 | Offline/recovery tests on device | BLOCKED | needs M3 |
+
+## 5. Legal and economic gates
+
+| # | Gate | Status | Notes |
+| --- | --- | --- | --- |
+| L1 | License | DONE | Apache-2.0 |
+| L2 | PER legal classification per jurisdiction | BLOCKED | requires counsel; matrix exists, no opinions |
+| L3 | Regulated-profile activation policy | NOT STARTED | deliberately disabled |
+| L4 | PER-M marketplace activation | NOT STARTED | code gate keeps transfers disabled |
+| L5 | Real customer, order, payment provider | BLOCKED | external parties; no invented revenue |
+| L6 | Tax/accounting treatment | BLOCKED | counsel/accountant required |
+
+## 6. What "usable now" means
+
+Fully usable today for developers and researchers on a local devnet: chain,
+modules, PER library, SDKs, explorer, mobile protocol, Home Node, whitepaper and
+audit documents. Not usable for real economic rights, real money, public
+participation or investment.
+
+## 7. Definition of mainnet-ready
+
+All engineering gates DONE, S1/S2 closed with a published audit report, C1/C2/C3
+complete with independent operators and public monitoring, M3/M5 complete on
+real hardware, and L2/L5/L6 reviewed in the launch jurisdictions. Until then,
+POKD documentation must keep the pre-alpha, devnet-only status.

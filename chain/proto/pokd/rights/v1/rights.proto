@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package pokd.rights.v1;
+
+option go_package = "github.com/pokd/pokd/chain/x/rights/types";
+
+// RightsRecord is the on-chain commitment and lifecycle state of a PER right.
+// The full definition stays off-chain and is presented when needed.
+message RightsRecord {
+  string rights_id = 1;
+  string issuer = 2;
+  string holder_kind = 3;
+  string holder_ref = 4;
+  string category = 5;
+  string profile = 6;
+  string jurisdiction_country = 7;
+  string state = 8;
+  uint64 action_seq = 9;
+  uint64 version = 10;
+  int64 issued_at = 11;
+  int64 updated_at = 12;
+  int64 effective_from = 13;
+  // expires_at is 0 when the right never expires.
+  int64 expires_at = 14;
+  repeated bytes evidence_hashes = 15;
+  // exercise_id is the unique obligation key, set on exercise.
+  string exercise_id = 16;
+  // suspended_from is the state to return to on resume (when suspended).
+  string suspended_from = 17;
+}
+
+// DelegationRecord is a holder-to-delegate exercise authorization.
+message DelegationRecord {
+  string delegation_id = 1;
+  string rights_id = 2;
+  string holder_did = 3;
+  string delegate_did = 4;
+  int64 expires_at_height = 5;
+  string status = 6;
+  int64 created_height = 7;
+}
+
+// CompositionRecord is an audited PER composition aggregate.
+message CompositionRecord {
+  string aggregate_id = 1;
+  string profile = 2;
+  repeated string permissions = 3;
+  repeated string component_ids = 4;
+  string created_by = 5;
+  int64 created_at = 6;
+}

@@ -1,0 +1,108 @@
+syntax = "proto3";
+
+package pokd.economics.v1;
+
+option go_package = "github.com/pokd/pokd/chain/x/economics/types";
+
+// BudgetRecord is an externally funded compensation budget.
+// Funds stay off-chain; this is an authorization and accounting commitment.
+message BudgetRecord {
+  string budget_id = 1;
+  string holder_did = 2;
+  string funding_source = 3;
+  bytes funding_evidence_hash = 4;
+  string currency = 5;
+  int64 total_amount = 6;
+  int64 spent_amount = 7;
+  int64 expires_at_unix = 8;
+  string status = 9;
+  string audit_contact_hash = 10;
+}
+
+// GoodnessRecord is non-transferable social recognition.
+// It can never become money, a right, or governance/consensus power.
+message GoodnessRecord {
+  string did = 1;
+  uint64 balance = 2;
+  int64 updated_at = 3;
+  bytes reason_hash = 4;
+}
+
+// ContributionProofRecord is verifiable evidence of completed work.
+message ContributionProofRecord {
+  string proof_id = 1;
+  string did = 2;
+  string kind = 3;
+  bytes evidence_hash = 4;
+  string task_id = 5;
+  uint64 epoch = 6;
+  bytes verifier_pubkey = 7;
+  int64 created_at = 8;
+}
+
+// ServiceTaskRecord is a funded service engagement.
+message ServiceTaskRecord {
+  string task_id = 1;
+  string budget_id = 2;
+  bytes title_hash = 3;
+  bytes acceptance_hash = 4;
+  int64 reward_amount = 5;
+  string currency = 6;
+  string evaluator_did = 7;
+  string contributor_did = 8;
+  string state = 9;
+  string proof_id = 10;
+  string reward_id = 11;
+  int64 created_at = 12;
+  int64 updated_at = 13;
+}
+
+// RewardRecord is a service reward right (PER contract profile).
+message RewardRecord {
+  string reward_id = 1;
+  string task_id = 2;
+  string budget_id = 3;
+  string contributor_did = 4;
+  int64 amount = 5;
+  string currency = 6;
+  string state = 7;
+  string rights_id = 8;
+  string settlement_id = 9;
+  int64 created_at = 10;
+}
+
+// BadgeRecord is a non-financial recognition badge.
+message BadgeRecord {
+  string badge_id = 1;
+  string did = 2;
+  string badge_type = 3;
+  bytes criteria_hash = 4;
+  string status = 5;
+  int64 awarded_at = 6;
+  string awarded_by = 7;
+}
+
+// ReputationRecord is authority-recorded, evidence-backed reputation.
+message ReputationRecord {
+  string did = 1;
+  uint64 earned_points = 2;
+  uint64 invalid_count = 3;
+  uint64 proofs_count = 4;
+  bytes evidence_hash = 5;
+  int64 updated_at = 6;
+}
+
+// EligibilityRecord is an evaluated qualification for applications.
+message EligibilityRecord {
+  string did = 1;
+  bytes criteria_hash = 2;
+  uint64 min_proofs = 3;
+  uint64 proofs_count = 4;
+  bool eligible = 5;
+  int64 evaluated_at = 6;
+}
+
+// Params are economics module parameters.
+message Params {
+  string authority = 1;
+}

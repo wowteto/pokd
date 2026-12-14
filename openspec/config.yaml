@@ -1,0 +1,28 @@
+schema: spec-driven
+
+context: |
+  POKD is a tokenless sovereign L1 built on Cosmos SDK v0.55.x and CometBFT v0.40.x.
+  It implements Programmable Economic Rights (PER) and auxiliary mobile verification.
+  Hard constraints: no transferable native token, no staking-based consensus, no
+  mobile BFT voting power without formal review, no personal data on-chain, no
+  rewards without a funded budget, no claimed audits or decentralization that have
+  not been demonstrated. Early consensus is permissioned and documented as such.
+
+rules:
+  proposal:
+    - Name the milestone (ROADMAP.md) and state what is explicitly out of scope.
+    - Never propose a native token, staking, or mobile consensus power.
+  design:
+    - Include a security section listing residual risks and their threat-model ids.
+  tasks:
+    - Every code task group ends with build, test, and documentation steps.
+    - Do not mark a task complete unless it was executed and verified.
+
+operations:
+  apply:
+    guidance:
+      - Run formatting, static analysis and tests for every affected module before marking tasks complete.
+      - Update documentation in the same change as the code.
+  archive:
+    guidance:
+      - Summarize what shipped, what was not verified, and open risks before archiving.

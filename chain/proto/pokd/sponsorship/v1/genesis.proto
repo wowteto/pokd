@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package pokd.sponsorship.v1;
+
+import "pokd/sponsorship/v1/sponsorship.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/sponsorship/types";
+
+// GenesisState is the initial sponsorship state.
+message GenesisState {
+  Params params = 1;
+  repeated SponsorRecord sponsors = 2;
+  repeated UsageRecord usages = 3;
+}

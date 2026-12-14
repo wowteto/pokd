@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package pokd.sponsorship.v1;
+
+import "pokd/sponsorship/v1/sponsorship.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/sponsorship/types";
+
+// Query serves sponsorship state.
+service Query {
+  rpc Sponsor(QuerySponsorRequest) returns (QuerySponsorResponse);
+  rpc Usage(QueryUsageRequest) returns (QueryUsageResponse);
+}
+
+message QuerySponsorRequest {
+  string sponsor_id = 1;
+}
+message QuerySponsorResponse {
+  SponsorRecord sponsor = 1;
+}
+
+message QueryUsageRequest {
+  string sponsor_id = 1;
+  uint64 epoch = 2;
+}
+message QueryUsageResponse {
+  UsageRecord usage = 1;
+}

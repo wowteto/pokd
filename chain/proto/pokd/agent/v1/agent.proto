@@ -1,0 +1,69 @@
+syntax = "proto3";
+
+package pokd.agent.v1;
+
+option go_package = "github.com/pokd/pokd/chain/x/agent/types";
+
+// AgentRecord binds an agent DID to a principal and a controller account.
+message AgentRecord {
+  string agent_did = 1;
+  string principal_did = 2;
+  string controller_address = 3;
+  string status = 4;
+  int64 created_height = 5;
+}
+
+// DelegationRecord is a scoped, expiring authority grant.
+message DelegationRecord {
+  string delegation_id = 1;
+  string principal_did = 2;
+  string agent_did = 3;
+  repeated string allowed_ops = 4;
+  repeated string allowed_counterparties = 5;
+  int64 max_amount_per_tx = 6;
+  int64 max_amount_per_epoch = 7;
+  int64 spent_in_epoch = 8;
+  uint64 max_ops_per_epoch = 9;
+  uint64 ops_in_epoch = 10;
+  uint64 epoch = 11;
+  int64 expires_at_height = 12;
+  bool allow_redelegate = 13;
+  int64 approval_threshold = 14;
+  string parent_delegation_id = 15;
+  string status = 16;
+}
+
+// ApprovalRecord tracks a principal decision on a high-risk action.
+message ApprovalRecord {
+  string approval_id = 1;
+  string delegation_id = 2;
+  string agent_did = 3;
+  string principal_did = 4;
+  string op = 5;
+  string counterparty = 6;
+  int64 amount = 7;
+  string status = 8;
+  int64 requested_at = 9;
+  int64 decided_at = 10;
+  string decided_by = 11;
+}
+
+// AuditRecord is one executed agent action.
+message AuditRecord {
+  string action_id = 1;
+  string delegation_id = 2;
+  string agent_did = 3;
+  string principal_did = 4;
+  string op = 5;
+  string counterparty = 6;
+  int64 amount = 7;
+  int64 height = 8;
+  int64 timestamp = 9;
+  string approval_id = 10;
+}
+
+// Params are agent module parameters.
+message Params {
+  string authority = 1;
+  int64 epoch_length = 2;
+}

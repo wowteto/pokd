@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package pokd.identity.v1;
+
+option go_package = "github.com/pokd/pokd/chain/x/identity/types";
+
+// IssuerRecord is an authorized rights issuer.
+message IssuerRecord {
+  string did = 1;
+  string name = 2;
+  string jurisdiction = 3;
+  // profiles this issuer may use: core, contract, regulated
+  repeated string profiles = 4;
+  // controller_addresses are bech32 account addresses allowed to sign for the issuer.
+  repeated string controller_addresses = 5;
+  // status is active, inactive or suspended.
+  string status = 6;
+  bytes legal_doc_hash = 7;
+}
+
+// PartyRecord binds a non-issuer DID (e.g. a rights holder) to controllers.
+message PartyRecord {
+  string did = 1;
+  repeated string controller_addresses = 2;
+}
+
+// Params are identity module parameters.
+message Params {
+  string authority = 1;
+}
+
+// GenesisState is the initial identity state.
+message GenesisState {
+  repeated IssuerRecord issuers = 1;
+  Params params = 2;
+  repeated PartyRecord parties = 3;
+}

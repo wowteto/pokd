@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package pokd.governance.v1;
+
+import "pokd/governance/v1/governance.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/governance/types";
+
+// Query serves governance state.
+service Query {
+  rpc Body(QueryBodyRequest) returns (QueryBodyResponse);
+  rpc Member(QueryMemberRequest) returns (QueryMemberResponse);
+  rpc Proposal(QueryProposalRequest) returns (QueryProposalResponse);
+  rpc Votes(QueryVotesRequest) returns (QueryVotesResponse);
+}
+
+message QueryBodyRequest {
+  string body_id = 1;
+}
+message QueryBodyResponse {
+  BodyRecord body = 1;
+}
+
+message QueryMemberRequest {
+  string did = 1;
+  string body_id = 2;
+}
+message QueryMemberResponse {
+  MemberRecord member = 1;
+}
+
+message QueryProposalRequest {
+  string proposal_id = 1;
+}
+message QueryProposalResponse {
+  ProposalRecord proposal = 1;
+}
+
+message QueryVotesRequest {
+  string proposal_id = 1;
+}
+message QueryVotesResponse {
+  repeated VoteRecord votes = 1;
+}

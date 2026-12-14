@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package pokd.economics.v1;
+
+import "pokd/economics/v1/economics.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/economics/types";
+
+// GenesisState is the initial economics state.
+message GenesisState {
+  Params params = 1;
+  repeated BudgetRecord budgets = 2;
+  repeated GoodnessRecord goodness = 3;
+  repeated ContributionProofRecord proofs = 4;
+  repeated ServiceTaskRecord tasks = 5;
+  repeated RewardRecord rewards = 6;
+  repeated BadgeRecord badges = 7;
+  repeated ReputationRecord reputations = 8;
+  repeated EligibilityRecord eligibilities = 9;
+}

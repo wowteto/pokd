@@ -1,0 +1,145 @@
+package keeper
+
+import (
+	"cosmossdk.io/core/store"
+	"github.com/cosmos/cosmos-sdk/codec"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+
+	"github.com/pokd/pokd/chain/x/settlement/types"
+)
+
+// Keeper stores settlement providers and requests. It never custodies funds.
+type Keeper struct {
+	storeService store.KVStoreService
+	cdc          codec.BinaryCodec
+}
+
+// NewKeeper creates the settlement keeper.
+func NewKeeper(storeService store.KVStoreService, cdc codec.BinaryCodec) Keeper {
+	return Keeper{storeService: storeService, cdc: cdc}
+}
+
+func (k Keeper) GetParams(ctx sdk.Context) (*types.Params, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.ParamsKey)
+	if err != nil {
+		return nil, err
+	}
+	params := &types.Params{}
+	if bz != nil {
+		if err := k.cdc.Unmarshal(bz, params); err != nil {
+			return nil, err
+		}
+	}
+	return params, nil
+}
+
+func (k Keeper) setParams(ctx sdk.Context, p *types.Params) error {
+	bz, err := k.cdc.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return k.storeService.OpenKVStore(ctx).Set(types.ParamsKey, bz)
+}
+
+func (k Keeper) GetProvider(ctx sdk.Context, id string) (*types.ProviderRecord, bool, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.ProviderKey(id))
+	if err != nil || bz == nil {
+		return nil, false, err
+	}
+	p := &types.ProviderRecord{}
+	if err := k.cdc.Unmarshal(bz, p); err != nil {
+		return nil, false, err
+	}
+	return p, true, nil
+}
+
+func (k Keeper) setProvider(ctx sdk.Context, p *types.ProviderRecord) error {
+	bz, err := k.cdc.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return k.storeService.OpenKVStore(ctx).Set(types.ProviderKey(p.ProviderId), bz)
+}
+
+func (k Keeper) GetSettlement(ctx sdk.Context, id string) (*types.SettlementRecord, bool, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.SettlementKey(id))
+	if err != nil || bz == nil {
+		return nil, false, err
+	}
+	s := &types.SettlementRecord{}
+	if err := k.cdc.Unmarshal(bz, s); err != nil {
+		return nil, false, err
+	}
+	return s, true, nil
+}
+
+func (k Keeper) setSettlement(ctx sdk.Context, s *types.SettlementRecord) error {
+	bz, err := k.cdc.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return k.storeService.OpenKVStore(ctx).Set(types.SettlementKey(s.SettlementId), bz)
+}
+
+// InitGenesis writes settlement state.
+func (k Keeper) InitGenesis(ctx sdk.Context, gs *types.GenesisState) error {
+	if err := gs.Validate(); err != nil {
+		return err
+	}
+	if err := k.setParams(ctx, gs.Params); err != nil {
+		return err
+	}
+	for _, p := range gs.Providers {
+		if err := k.setProvider(ctx, p); err != nil {
+			return err
+		}
+	}
+	for _, s := range gs.Settlements {
+		if err := k.setSettlement(ctx, s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ExportGenesis reads settlement state.
+func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
+	params, err := k.GetParams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st := k.storeService.OpenKVStore(ctx)
+	providers := make([]*types.ProviderRecord, 0)
+	it, err := st.Iterator(types.ProviderKeyPref, types.PrefixEndBytes(types.ProviderKeyPref))
+	if err != nil {
+		return nil, err
+	}
+	for ; it.Valid(); it.Next() {
+		p := &types.ProviderRecord{}
+		if err := k.cdc.Unmarshal(it.Value(), p); err != nil {
+			it.Close()
+			return nil, err
+		}
+		providers = append(providers, p)
+	}
+	if err := it.Close(); err != nil {
+		return nil, err
+	}
+	settlements := make([]*types.SettlementRecord, 0)
+	it, err = st.Iterator(types.SettlementKeyPref, types.PrefixEndBytes(types.SettlementKeyPref))
+	if err != nil {
+		return nil, err
+	}
+	for ; it.Valid(); it.Next() {
+		s := &types.SettlementRecord{}
+		if err := k.cdc.Unmarshal(it.Value(), s); err != nil {
+			it.Close()
+			return nil, err
+		}
+		settlements = append(settlements, s)
+	}
+	if err := it.Close(); err != nil {
+		return nil, err
+	}
+	return &types.GenesisState{Params: params, Providers: providers, Settlements: settlements}, nil
+}

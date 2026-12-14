@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package pokd.settlement.v1;
+
+import "pokd/settlement/v1/settlement.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/settlement/types";
+
+// Query serves settlement state.
+service Query {
+  rpc Settlement(QuerySettlementRequest) returns (QuerySettlementResponse);
+  rpc Provider(QueryProviderRequest) returns (QueryProviderResponse);
+}
+
+message QuerySettlementRequest {
+  string settlement_id = 1;
+}
+message QuerySettlementResponse {
+  SettlementRecord settlement = 1;
+}
+
+message QueryProviderRequest {
+  string provider_id = 1;
+}
+message QueryProviderResponse {
+  ProviderRecord provider = 1;
+}

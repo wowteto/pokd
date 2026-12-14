@@ -1,0 +1,194 @@
+package org.pokd.verifier
+
+import android.app.Activity
+import android.os.Bundle
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+/**
+ * POKD Mobile Verifier (devnet closed loop):
+ *
+ * 1. Load/create the device Ed25519 identity (keystore-wrapped).
+ * 2. Register the verifier key via the PC gateway (Ed25519 proof of possession).
+ * 3. Poll for an assigned verification task.
+ * 4. Fetch the latest block + validator set through the gateway and verify
+ *    precommit signatures ON DEVICE (BlockVerifier).
+ * 5. Sign a canonical attestation and submit it through the gateway relayer.
+ * 6. Poll PoMV records and display the outcome.
+ *
+ * Launch with intent extra "autopilot"="1" to run the full loop automatically.
+ */
+class MainActivity : Activity() {
+
+    private val executor = Executors.newSingleThreadExecutor()
+    private lateinit var identity: VerifierIdentity
+    private lateinit var gatewayInput: EditText
+    private lateinit var statusView: TextView
+    private lateinit var resultView: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        identity = VerifierIdentity(this)
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 32, 32, 32)
+        }
+        val title = TextView(this).apply {
+            text = "POKD Mobile Verifier (devnet)"
+            textSize = 20f
+        }
+        gatewayInput = EditText(this).apply {
+            setText("http://10.0.2.2:8080")
+            hint = "Gateway URL (emulator: 10.0.2.2:8080, device: PC LAN IP:8080)"
+        }
+        statusView = TextView(this).apply { text = "Idle" }
+        val runButton = Button(this).apply {
+            text = "Run verification loop"
+            setOnClickListener { runLoop() }
+        }
+        resultView = TextView(this).apply { text = "" }
+
+        layout.addView(title)
+        layout.addView(gatewayInput)
+        layout.addView(statusView)
+        layout.addView(runButton)
+        layout.addView(resultView)
+        setContentView(layout, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        if (intent?.getStringExtra("autopilot") == "1") {
+            runLoop()
+        }
+    }
+
+    private fun setStatus(text: String) {
+        runOnUiThread { statusView.text = text }
+    }
+
+    private fun setResult(text: String) {
+        runOnUiThread { resultView.text = text }
+    }
+
+    private fun runLoop() {
+        val gateway = gatewayInput.text.toString().trim().trimEnd('/')
+        executor.execute {
+            try {
+                setStatus("step1: identity")
+                val tmpId = identity.loadOrCreate("did:pokd:android-device")
+                val pubkeyHex = tmpId.publicKeyRaw.toHex()
+                val did = "did:pokd:android-" + pubkeyHex.take(16)
+                val id = VerifierIdentity.Identity(tmpId.publicKeyRaw, did)
+
+                setStatus("step2: gateway info")
+                val info = httpGetJson("$gateway/info")
+                val owner = info.getString("owner_address")
+                val chainId = info.getString("chain_id")
+
+                setStatus("step3: register verifier")
+                val pop = identity.sign(CanonicalBytes.registrationBytes(did, id.publicKeyRaw, owner))
+                val regBody = JSONObject()
+                    .put("did", did)
+                    .put("pubkey_hex", pubkeyHex)
+                    .put("pop_signature_hex", pop.toHex())
+                try {
+                    httpPostJson("$gateway/register", regBody)
+                } catch (e: Exception) {
+                    if (!e.message.orEmpty().contains("already", ignoreCase = true) &&
+                        !e.message.orEmpty().contains("duplicate", ignoreCase = true)
+                    ) throw e
+                    setStatus("step3: already registered")
+                }
+
+                setStatus("step4: fetch task")
+                var task: JSONObject? = null
+                for (attempt in 1..15) {
+                    try {
+                        task = httpGetJson("$gateway/tasks/next?pubkey_hex=$pubkeyHex")
+                        break
+                    } catch (e: Exception) {
+                        setStatus("step4: waiting for task (${attempt})")
+                        Thread.sleep(2_000)
+                    }
+                }
+                if (task == null) {
+                    setResult("FAIL: no task assigned (create one via gateway /tasks)")
+                    return@execute
+                }
+                val taskId = task.getString("task_id")
+                val inputHash = BlockVerifier.hexToBytes(task.getString("input_hash_hex"))
+                val deadline = task.getLong("deadline_height")
+
+                setStatus("step5: fetch block + validators")
+                val statusJson = httpGetJson("$gateway/status")
+                val sync = statusJson.getJSONObject("result").getJSONObject("sync_info")
+                val latestHeight = sync.getString("latest_block_height").toLong()
+                val blockJson = httpGetJson("$gateway/block?height=$latestHeight")
+                val blockResult = blockJson.getJSONObject("result")
+                val validatorsJson = httpGetJson("$gateway/validators?height=${latestHeight - 1}")
+                val validators = BlockVerifier.parseValidators(validatorsJson.getJSONObject("result"))
+
+                setStatus("step6: verify commit signatures on device")
+                val verification = BlockVerifier.verifyBlock(blockResult.getJSONObject("block"), validators, chainId)
+                val result = if (verification.valid) "valid" else "invalid"
+                val resultHash = BlockVerifier.hexToBytes(verification.blockHashHex)
+                val height = latestHeight.coerceAtMost(deadline)
+                val nonce = 1L
+
+                setStatus("step7: sign + submit attestation")
+                val signed = CanonicalBytes.attestationBytes(
+                    chainId = chainId,
+                    taskId = taskId,
+                    inputHash = inputHash,
+                    verifierPubkey = id.publicKeyRaw,
+                    result = result,
+                    resultHash = resultHash,
+                    height = height,
+                    nonce = nonce,
+                )
+                val signature = identity.sign(signed)
+                val attBody = JSONObject()
+                    .put("task_id", taskId)
+                    .put("verifier_pubkey_hex", pubkeyHex)
+                    .put("result", result)
+                    .put("result_hash_hex", verification.blockHashHex)
+                    .put("height", height)
+                    .put("nonce", nonce)
+                    .put("signature_hex", signature.toHex())
+                httpPostJson("$gateway/attestations", attBody)
+
+                setStatus("step8: poll PoMV")
+                var pomvCount = 0
+                for (attempt in 1..10) {
+                    try {
+                        val pomv = httpGetJson("$gateway/pomv?task_id=$taskId")
+                        val records = pomv.optJSONArray("records")
+                        pomvCount = records?.length() ?: 0
+                        if (pomvCount > 0) break
+                    } catch (e: Exception) {
+                        // keep polling
+                    }
+                    Thread.sleep(2_000)
+                }
+
+                val summary =
+                    "did=$did\n" +
+                        "task=$taskId\n" +
+                        "verify: valid=${verification.valid} power=${verification.verifiedPower}/${verification.totalPower} votes=${verification.votesChecked}\n" +
+                        "result=$result\n" +
+                        "POMV_RECORDS=$pomvCount"
+                setResult(summary)
+                setStatus(if (pomvCount > 0) "DONE: contribution recorded" else "submitted; PoMV not yet visible")
+            } catch (e: Exception) {
+                setStatus("error")
+                setResult("FAIL: ${e.message}")
+            }
+        }
+    }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+}

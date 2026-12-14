@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package pokd.governance.v1;
+
+option go_package = "github.com/pokd/pokd/chain/x/governance/types";
+
+// BodyRecord is a stakeholder governance body.
+message BodyRecord {
+  string body_id = 1;
+  string name = 2;
+  string mandate = 3;
+  uint32 quorum_bps = 4;
+  uint32 threshold_bps = 5;
+  string status = 6;
+}
+
+// MemberRecord binds a DID to a body's controller account.
+message MemberRecord {
+  string did = 1;
+  string body_id = 2;
+  string controller_address = 3;
+  // status is active, suspended or removed.
+  string status = 4;
+  bytes conflict_disclosure_hash = 5;
+}
+
+// ProposalRecord is a typed, timelocked governance action.
+message ProposalRecord {
+  string proposal_id = 1;
+  string body_id = 2;
+  string kind = 3;
+  bytes title_hash = 4;
+  bytes description_hash = 5;
+  string action_type = 6;
+  bytes action_payload = 7;
+  string proposer_did = 8;
+  bytes conflict_disclosure_hash = 9;
+  int64 created_height = 10;
+  int64 voting_end_height = 11;
+  int64 execute_after_height = 12;
+  string status = 13;
+  uint64 yes_count = 14;
+  uint64 no_count = 15;
+  uint64 abstain_count = 16;
+  int64 executed_height = 17;
+  int64 emergency_expires_height = 18;
+}
+
+// VoteRecord is one member vote.
+message VoteRecord {
+  string proposal_id = 1;
+  string member_did = 2;
+  string vote = 3;
+  bytes reason_hash = 4;
+  int64 height = 5;
+}
+
+// Params are governance module parameters.
+message Params {
+  string authority = 1;
+  int64 voting_period_blocks = 2;
+  int64 timelock_blocks = 3;
+  int64 emergency_duration_blocks = 4;
+}

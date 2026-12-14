@@ -1,0 +1,38 @@
+{
+  "block": {
+    "last_commit": {
+      "block_id": {
+        "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "part_set_header": {
+          "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "total": "3"
+        }
+      },
+      "height": "7",
+      "round": "0",
+      "signatures": [
+        {
+          "block_id_flag": "BLOCK_ID_FLAG_COMMIT",
+          "signature": "PXvDwp/DG0ujcsBNJJRzWThODQwThvwPzVUxzKoqDyCs5cqbT6kUhrfTBFVzgbyaGdMxe7megFENNO1ayUFnAQ==",
+          "timestamp": "2023-11-14T22:13:20.123456789Z",
+          "validator_address": "FE812C12F3AB4CE6AC5DB69AC352F906CB1B11EF"
+        }
+      ]
+    }
+  },
+  "chain_id": "pokd-localnet-1",
+  "sign_bytes_hex": "73080211070000000000000022480a20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa122408031220bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb2a0b0880e2cfaa0610959aef3a320f706f6b642d6c6f63616c6e65742d31",
+  "validators": {
+    "validators": [
+      {
+        "address": "FE812C12F3AB4CE6AC5DB69AC352F906CB1B11EF",
+        "name": "fixture",
+        "pub_key": {
+          "type": "tendermint/PubKeyEd25519",
+          "value": "6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw="
+        },
+        "voting_power": "2"
+      }
+    ]
+  }
+}

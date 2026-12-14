@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package pokd.nodecapital.v1;
+
+import "pokd/nodecapital/v1/nodecapital.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/nodecapital/types";
+
+// Query serves node-capital state.
+service Query {
+  rpc Node(QueryNodeRequest) returns (QueryNodeResponse);
+  rpc Project(QueryProjectRequest) returns (QueryProjectResponse);
+  rpc SupportIntents(QuerySupportIntentsRequest) returns (QuerySupportIntentsResponse);
+  rpc Order(QueryOrderRequest) returns (QueryOrderResponse);
+  rpc Revenue(QueryRevenueRequest) returns (QueryRevenueResponse);
+  rpc Performance(QueryPerformanceRequest) returns (QueryPerformanceResponse);
+}
+
+message QueryNodeRequest {
+  string node_id = 1;
+}
+message QueryNodeResponse {
+  NodeRecord node = 1;
+}
+
+message QueryProjectRequest {
+  string project_id = 1;
+}
+message QueryProjectResponse {
+  ProjectRecord project = 1;
+}
+
+message QuerySupportIntentsRequest {
+  string project_id = 1;
+}
+message QuerySupportIntentsResponse {
+  repeated SupportIntentRecord intents = 1;
+}
+
+message QueryOrderRequest {
+  string order_id = 1;
+}
+message QueryOrderResponse {
+  OrderRecord order = 1;
+}
+
+message QueryRevenueRequest {
+  string revenue_id = 1;
+}
+message QueryRevenueResponse {
+  RevenueRecord revenue = 1;
+}
+
+message QueryPerformanceRequest {
+  string node_id = 1;
+}
+message QueryPerformanceResponse {
+  PerformanceRecord performance = 1;
+}
