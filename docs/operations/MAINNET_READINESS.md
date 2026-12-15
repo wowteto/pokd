@@ -41,7 +41,7 @@ done by documentation alone.
 | --- | --- | --- | --- |
 | C1 | Multi-party authority keys (no single dev key) | BLOCKED | Requires a real key ceremony with independent holders. Local rehearsal executed 2026-12-14 (`scripts/key-ceremony-rehearsal.ps1`: 3 holders, 2-of-3 multisig address derived + determinism check, PASS) — rehearsal only, does not close this gate. |
 | C2 | Independent validator operators admitted | BLOCKED | Requires external participants |
-| C3 | Public testnet with monitoring/explorer | NOT STARTED | local devnet only; explorer is static devnet UI |
+| C3 | Public testnet with monitoring/explorer | PARTIAL | Single-host public testnet live since 2026-12-15 (`pokd-testnet-1`, 4 validators, public RPC + gateway via Cloudflare quick tunnels; endpoints in `TESTNET_ENDPOINTS.md`). Remaining: multi-operator deployment, stable tunnel domain, P2P validator joining (needs port forwarding/hosting), production monitoring/alerting. |
 | C4 | Validator admission process published | DONE | `CONSENSUS_SPEC.md` §4 (permissioned, documented) |
 | C5 | Honest decentralization statement | DONE | permissioned set, no economic security claimed |
 | C6 | Equivocation evidence handling in `x/authority` | DONE | `MsgRecordEquivocationEvidence`: authority-only recording of double-sign evidence (deterministic id, duplicate/identical-hash rejection), genesis-persisted, event-emitted; removal follows via existing authority remove path citing the evidence id. Unit tests + live `authority-test` step PASS (2026-12-14). Automatic slashing does not exist by design (tokenless: no economic slash; removal is governance/authority action). |

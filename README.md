@@ -2,7 +2,7 @@
 
 [![Status](https://img.shields.io/badge/status-pre--alpha%20(devnet)-orange)](docs/operations/MAINNET_READINESS.md)
 [![Mainnet](https://img.shields.io/badge/mainnet-not%20ready%20(see%20readiness%20gates)-critical)](docs/operations/MAINNET_READINESS.md)
-[![Public testnet](https://img.shields.io/badge/public%20testnet-not%20deployed-lightgrey)](docs/operations/MAINNET_READINESS.md)
+[![Public testnet](https://img.shields.io/badge/public%20testnet-live%20(single--host%20beta)-brightgreen)](docs/operations/TESTNET_ENDPOINTS.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Go](https://img.shields.io/badge/go-1.26%2B-00ADD8)](https://go.dev/)
 
@@ -22,14 +22,16 @@ POKD is a sovereign public blockchain for **Programmable Economic Rights (PER)**
 **tokenless** consensus model and **mobile-first network verification**. There is no
 speculative native token, no mining token, and no staking token.
 
-> **Status: pre-alpha (devnet only).** A tokenless 4-validator devnet runs on
+> **Status: pre-alpha.** A tokenless 4-validator devnet runs on
 > Cosmos SDK v0.55.2 / CometBFT v0.40.1 with ten custom modules, a PER library, SDKs,
 > a devnet explorer, Home Node daemon, and an Android verifier whose APK builds and
 > whose verification logic passes JVM tests and whose full loop (register →
 > verify commit signatures on-device → sign → submit → PoMV) passed on an
 > accelerated emulator on 2026-12-14 (`CLOSED_LOOP_PASS`, screenshot in
-> `mobile/closed-loop.png`). There is no
-> public testnet and no production deployment. Nothing here has been independently
+> `mobile/closed-loop.png`). A single-host public testnet (`pokd-testnet-1`,
+> test units only) is live via Cloudflare tunnels — endpoints in
+> [docs/operations/TESTNET_ENDPOINTS.md](docs/operations/TESTNET_ENDPOINTS.md).
+> There is no production (mainnet) deployment. Nothing here has been independently
 > audited. Do not use it for real economic rights or real money. Mainnet readiness
 > gates are tracked in [docs/operations/MAINNET_READINESS.md](docs/operations/MAINNET_READINESS.md).
 
