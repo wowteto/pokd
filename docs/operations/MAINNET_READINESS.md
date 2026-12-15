@@ -39,7 +39,7 @@ done by documentation alone.
 
 | # | Gate | Status | Notes |
 | --- | --- | --- | --- |
-| C1 | Multi-party authority keys (no single dev key) | BLOCKED | Requires a real key ceremony with independent holders |
+| C1 | Multi-party authority keys (no single dev key) | BLOCKED | Requires a real key ceremony with independent holders. Local rehearsal executed 2026-12-14 (`scripts/key-ceremony-rehearsal.ps1`: 3 holders, 2-of-3 multisig address derived + determinism check, PASS) — rehearsal only, does not close this gate. |
 | C2 | Independent validator operators admitted | BLOCKED | Requires external participants |
 | C3 | Public testnet with monitoring/explorer | NOT STARTED | local devnet only; explorer is static devnet UI |
 | C4 | Validator admission process published | DONE | `CONSENSUS_SPEC.md` §4 (permissioned, documented) |
@@ -54,7 +54,7 @@ done by documentation alone.
 | M2 | JVM tests for canonical bytes, vote sign bytes, commit verification | DONE | `mobile/android/app/src/test` |
 | M3 | Real device/emulator end-to-end | DONE | 2026-12-14: WHPX enabled by the owner (admin-approved); accelerated emulator boot ~2 min; full loop passed — device registered, task fetched, block commit verified on-device (**valid=true, power=4/4, votes=4**), attestation signed and submitted, PoMV recorded (`CLOSED_LOOP_PASS`, screenshot `mobile/closed-loop.png`). Physical-device confirmation still recommended before public launch. (TCG software emulation does not execute guests on this host — probed across 4 variants — hence WHPX.) |
 | M4 | Attestation submission from device | DONE | Device signs canonical attestation bytes in-app; submission relayed via PC gateway by design (Ed25519 signature is the authority; chain re-verifies). Proven in the M3 loop. |
-| M5 | Offline/recovery tests on device | BLOCKED | needs M3 |
+| M5 | Offline/recovery tests on device | DONE | 2026-12-14 via `scripts/offline-recovery.ps1`: online loop PASS → airplane mode ON → app relaunched offline without crash (screenshot `mobile/offline-recovery.png`) → airplane OFF → same DID (`did:pokd:android-d2ab054926af7c52`) reused after force-stop, fresh loop reaches PoMV again (`OFFLINE_RECOVERY_PASS`). Emulator-based; physical-device offline behaviour recommended before launch. |
 
 ## 5. Legal and economic gates
 
@@ -64,7 +64,7 @@ done by documentation alone.
 | L2 | PER legal classification per jurisdiction | BLOCKED | requires counsel; matrix exists, no opinions |
 | L3 | Regulated-profile activation policy | NOT STARTED | deliberately disabled |
 | L4 | PER-M marketplace activation | NOT STARTED | code gate keeps transfers disabled |
-| L5 | Real customer, order, payment provider | BLOCKED | external parties; no invented revenue. Universal webhook rail is proven end-to-end (HMAC verify, amount/currency/provider binding, settlement confirmed on-chain) via `scripts/localnet.ps1 -Action webhook-test` (2026-12-14 PASS); what remains blocked is a real PSP account/customer, not the rail. |
+| L5 | Real customer, order, payment provider | BLOCKED | external parties; no invented revenue. Universal webhook rail is proven end-to-end (HMAC verify, amount/currency/provider binding, settlement confirmed on-chain) via `scripts/localnet.ps1 -Action webhook-test` (2026-12-14 PASS), and the full compensation loop (budget→task→proof→evaluator→reward→webhook-settled→reward settled) via `-Action e2e-test` (PASS); what remains blocked is a real PSP account/customer and real funds, not the rail. |
 | L6 | Tax/accounting treatment | BLOCKED | counsel/accountant required |
 
 ## 6. What "usable now" means

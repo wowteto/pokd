@@ -90,7 +90,7 @@ class MainActivity : Activity() {
                 val id = VerifierIdentity.Identity(tmpId.publicKeyRaw, did)
 
                 setStatus("step2: gateway info")
-                val info = httpGetJson("$gateway/info")
+                val info = retryConnect(20) { httpGetJson("$gateway/info") }
                 val owner = info.getString("owner_address")
                 val chainId = info.getString("chain_id")
 
@@ -101,7 +101,7 @@ class MainActivity : Activity() {
                     .put("pubkey_hex", pubkeyHex)
                     .put("pop_signature_hex", pop.toHex())
                 try {
-                    httpPostJson("$gateway/register", regBody)
+                    retryConnect(3) { httpPostJson("$gateway/register", regBody) }
                 } catch (e: Exception) {
                     if (!e.message.orEmpty().contains("already", ignoreCase = true) &&
                         !e.message.orEmpty().contains("duplicate", ignoreCase = true)
@@ -129,12 +129,12 @@ class MainActivity : Activity() {
                 val deadline = task.getLong("deadline_height")
 
                 setStatus("step5: fetch block + validators")
-                val statusJson = httpGetJson("$gateway/status")
+                val statusJson = retryConnect(10) { httpGetJson("$gateway/status") }
                 val sync = statusJson.getJSONObject("result").getJSONObject("sync_info")
                 val latestHeight = sync.getString("latest_block_height").toLong()
-                val blockJson = httpGetJson("$gateway/block?height=$latestHeight")
+                val blockJson = retryConnect(10) { httpGetJson("$gateway/block?height=$latestHeight") }
                 val blockResult = blockJson.getJSONObject("result")
-                val validatorsJson = httpGetJson("$gateway/validators?height=${latestHeight - 1}")
+                val validatorsJson = retryConnect(10) { httpGetJson("$gateway/validators?height=${latestHeight - 1}") }
                 val validators = BlockVerifier.parseValidators(validatorsJson.getJSONObject("result"))
 
                 setStatus("step6: verify commit signatures on device")
@@ -193,6 +193,25 @@ class MainActivity : Activity() {
                 setResult("FAIL: ${e.message}")
             }
         }
+    }
+
+    /**
+     * Retries a gateway call on transient failures. Emulator guest networking
+     * (WiFi association/DHCP via slirp) can lag boot completion by tens of
+     * seconds; real devices also flap. Connect/timeout errors at loop start
+     * must not be fatal.
+     */
+    private fun <T> retryConnect(attempts: Int, block: () -> T): T {
+        var last: Exception? = null
+        for (i in 1..attempts) {
+            try {
+                return block()
+            } catch (e: Exception) {
+                last = e
+                if (i < attempts) Thread.sleep(3_000)
+            }
+        }
+        throw last!!
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }

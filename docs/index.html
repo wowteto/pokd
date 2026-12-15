@@ -126,7 +126,7 @@ var GATES = [
   ["S4","DONE","Secret scanning + key hygiene"],
   ["S5","DONE","Incident response runbook"],
   ["S6","PARTIAL","Disclosure policy exists; public channel pending"],
-  ["C1","BLOCKED","Multi-party authority keys — requires a real key ceremony"],
+  ["C1","BLOCKED","Multi-party authority keys — local 2-of-3 multisig rehearsal passed; real ceremony with independent holders still required"],
   ["C2","BLOCKED","Independent validator operators — requires external participants"],
   ["C3","NOT STARTED","Public testnet with monitoring (local devnet only today)"],
   ["C4","DONE","Validator admission process published"],
@@ -136,12 +136,12 @@ var GATES = [
   ["M2","DONE","JVM tests: canonical bytes, vote sign bytes, commit verification"],
   ["M3","DONE","Emulator end-to-end passed 2026-12-14 (WHPX): valid=true 4/4 votes, PoMV recorded, screenshot in repo"],
   ["M4","DONE","Device signs attestations in-app; gateway relays submission by design"],
-  ["M5","BLOCKED","Offline/recovery device tests (needs M3)"],
+  ["M5","DONE","Offline/recovery passed 2026-12-14: airplane-mode launch ok, same DID after force-stop, loop recovered"],
   ["L1","DONE","License: Apache-2.0"],
   ["L2","BLOCKED","PER legal classification — requires counsel"],
   ["L3","NOT STARTED","Regulated-profile activation policy (deliberately disabled)"],
   ["L4","NOT STARTED","PER-M marketplace activation (code gate keeps transfers disabled)"],
-  ["L5","BLOCKED","Real customer / payment provider — external parties only"],
+  ["L5","BLOCKED","Real customer / payment provider — rail + full compensation loop proven locally (e2e-test PASS); real PSP/customer funds still required"],
   ["L6","BLOCKED","Tax/accounting treatment — counsel/accountant required"]
 ];
 

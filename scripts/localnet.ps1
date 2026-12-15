@@ -20,7 +20,7 @@
 param(
     [int]$Nodes = 4,
     [string]$ChainId = "pokd-localnet-1",
-    [ValidateSet("init", "start", "stop", "test", "authority-test", "per-test", "gov-test", "home-test", "webhook-test", "restart")]
+    [ValidateSet("init", "start", "stop", "test", "authority-test", "per-test", "gov-test", "home-test", "webhook-test", "e2e-test", "restart")]
     [string]$Action = "test"
 )
 
@@ -763,6 +763,227 @@ function Test-WebhookSettlement {
     }
 }
 
+function Test-EconomicsE2E {
+    # Full node-builder compensation loop on devnet (L5 rail proof):
+    # identity parties -> budget -> service task -> accept -> manual proof ->
+    # complete -> evaluate(approve) -> issue reward -> settlement created ->
+    # universal HMAC webhook confirms -> link -> mark settled.
+    # The payment itself is simulated by the webhook POST (a test PSP);
+    # on a live network that POST is sent by the real provider after real
+    # off-chain payment. No real customer/money is claimed here.
+    $gwExe = Join-Path $script:ChainDir "build/mobilegw.exe"
+    Push-Location $script:ChainDir
+    try {
+        go build -o build/mobilegw.exe ./cmd/mobilegw
+        if ($LASTEXITCODE -ne 0) { throw "mobilegw build failed" }
+        go build -o build/pokdd.exe ./cmd/pokdd
+        if ($LASTEXITCODE -ne 0) { throw "pokdd build failed" }
+    } finally {
+        Pop-Location
+    }
+
+    $rpc0 = Get-Port 0 26657
+    $nodeHome0 = Get-NodeHome 0
+    $secret = "e2e-webhook-secret-do-not-use-in-prod"
+    $hashA = "ab" * 32
+    $hashB = "cd" * 32
+    $hashC = "ef" * 32
+
+    Start-Network | Out-Null
+    $gwProc = $null
+    try {
+        Wait-Rpc "http://127.0.0.1:$rpc0/status" {
+            $st = Invoke-RestMethod "http://127.0.0.1:$rpc0/status" -TimeoutSec 2
+            if ([int64]$st.result.sync_info.latest_block_height -ge 12) { $st } else { $null }
+        } | Out-Null
+
+        $validatorAddr = (Invoke-Pokdd keys show validator -a --keyring-backend test --home $nodeHome0).Trim()
+        Write-Host "validator (authority + all demo DIDs controller): $validatorAddr"
+
+        function Submit-ModuleTx([string]$Module, [string[]]$TxArgs) {
+            $cliArgs = @("tx", $Module) + $TxArgs + @(
+                "--from", "validator", "--keyring-backend", "test", "--home", $nodeHome0,
+                "--chain-id", $ChainId, "--node", "tcp://127.0.0.1:$rpc0",
+                "--yes", "--gas", "auto", "--gas-adjustment", "1.5", "--fees", "0upokd",
+                "--output", "json")
+            # Rapid-fire txs from one account race the on-chain sequence;
+            # retry transient submission failures (sequence mismatch etc.).
+            $lastErr = $null
+            for ($attempt = 1; $attempt -le 6; $attempt++) {
+                try {
+                    $raw = Invoke-Pokdd @cliArgs
+                    $resp = $raw | ConvertFrom-Json
+                    if ($resp.code -ne 0) { throw "$Module tx $($TxArgs -join ' ') rejected: code=$($resp.code) log=$($resp.raw_log)" }
+                    Write-Host "tx $Module $($TxArgs[0]): $($resp.txhash)"
+                    return $resp
+                } catch {
+                    $lastErr = $_
+                    Write-Host "tx $Module $($TxArgs[0]) attempt $attempt failed, retrying: $($_.Exception.Message)"
+                    Start-Sleep -Seconds 3
+                }
+            }
+            throw $lastErr
+        }
+        function Invoke-ChainQuery([string[]]$QueryArgs) {
+            $raw = Invoke-Pokdd query @QueryArgs --home $nodeHome0 --node "tcp://127.0.0.1:$rpc0" --output json
+            return ($raw | ConvertFrom-Json)
+        }
+
+        # 1. Parties (all controlled by the devnet validator key).
+        foreach ($did in @("did:pokd:e2e-holder", "did:pokd:e2e-contrib", "did:pokd:e2e-eval")) {
+            Submit-ModuleTx "identity" @("register-party", "--did", $did, "--controller-addresses", $validatorAddr) | Out-Null
+        }
+
+        # 2. Budget (simulated external funding: foundation grant evidence).
+        Submit-ModuleTx "economics" @("register-budget",
+            "--budget-id", "e2e-budget-1", "--holder-did", "did:pokd:e2e-holder",
+            "--funding-source", "foundation_grant", "--funding-evidence-hash", $hashA,
+            "--currency", "USD", "--total-amount", "10000") | Out-Null
+
+        # 3. Service task attributed to the contributor (node builder).
+        Submit-ModuleTx "economics" @("define-service-task",
+            "--task-id", "e2e-task-1", "--budget-id", "e2e-budget-1",
+            "--title-hash", $hashB, "--acceptance-hash", $hashC,
+            "--reward-amount", "5000", "--currency", "USD",
+            "--evaluator-did", "did:pokd:e2e-eval", "--contributor-did", "did:pokd:e2e-contrib") | Out-Null
+
+        Submit-ModuleTx "economics" @("accept-service-task", "--task-id", "e2e-task-1") | Out-Null
+
+        # 4. Contribution proof (manual kind; PoMV-bound kinds need x/verification).
+        Submit-ModuleTx "economics" @("submit-contribution-proof",
+            "--did", "did:pokd:e2e-contrib", "--kind", "manual",
+            "--evidence-hash", $hashB, "--task-id", "e2e-task-1") | Out-Null
+
+        $proofId = $null
+        for ($pi = 0; $pi -lt 15 -and $null -eq $proofId; $pi++) {
+            try {
+                $proofsResp = Invoke-ChainQuery @("economics", "proofs-by-did", "did:pokd:e2e-contrib")
+                $proofs = @($proofsResp.proofs | Where-Object { $_ })
+                if ($proofs.Count -ge 1 -and $proofs[0].proof_id) { $proofId = $proofs[0].proof_id }
+            } catch { }
+            if ($null -eq $proofId) { Start-Sleep -Seconds 2 }
+        }
+        if ($null -eq $proofId) {
+            # Deterministic fallback: proof ids are sha256(domain||did||kind||
+            # evidence||task||be64(epoch)) with 0x00 separators (deriveID).
+            $ms = New-Object System.IO.MemoryStream
+            $w = { param($s) $b = [System.Text.Encoding]::UTF8.GetBytes($s); $ms.Write($b, 0, $b.Length); $ms.WriteByte(0) }
+            & $w "pokd/economics/proof/v1"
+            & $w "did:pokd:e2e-contrib"
+            & $w "manual"
+            $ev = [byte[]](0..31 | ForEach-Object { 0xCD })
+            $ms.Write($ev, 0, 32); $ms.WriteByte(0)
+            & $w "e2e-task-1"
+            $be = [byte[]](0, 0, 0, 0, 0, 0, 0, 0)
+            $ms.Write($be, 0, 8); $ms.WriteByte(0)
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            $proofId = (-join (($sha.ComputeHash($ms.ToArray())) | ForEach-Object { $_.ToString("x2") }))
+            Write-Host "proof_id (derived): $proofId"
+        } else {
+            Write-Host "proof_id: $proofId"
+        }
+
+        Submit-ModuleTx "economics" @("complete-service-task", "--task-id", "e2e-task-1", "--proof-id", $proofId) | Out-Null
+        Submit-ModuleTx "economics" @("evaluate-service-task", "--task-id", "e2e-task-1", "--approved=true") | Out-Null
+        Submit-ModuleTx "economics" @("issue-service-reward", "--reward-id", "e2e-reward-1", "--task-id", "e2e-task-1") | Out-Null
+
+        # 5. Gateway with webhook secret (simulated PSP rail endpoint).
+        $gwProc = Start-Process -FilePath $gwExe -ArgumentList @(
+            "-pokdd", $script:Binary,
+            "-home", $nodeHome0,
+            "-chain-id", $ChainId,
+            "-node", "tcp://127.0.0.1:$rpc0",
+            "-rpc", "http://127.0.0.1:$rpc0",
+            "-listen", "127.0.0.1:8080",
+            "-webhook-secret", $secret
+        ) -PassThru -NoNewWindow `
+            -RedirectStandardOutput (Join-Path $script:ChainDir "build/e2e-gw.log") `
+            -RedirectStandardError (Join-Path $script:ChainDir "build/e2e-gw.err.log")
+        $info = $null
+        for ($i = 0; $i -lt 20 -and $null -eq $info; $i++) {
+            Start-Sleep -Seconds 1
+            try { $info = Invoke-RestMethod "http://127.0.0.1:8080/info" -TimeoutSec 3 } catch { }
+        }
+        if ($null -eq $info) { throw "gateway did not become ready" }
+
+        # 6. Settlement against genesis mock-bank provider (signer = validator).
+        $h0 = [int64](Invoke-RestMethod "http://127.0.0.1:$rpc0/status" -TimeoutSec 5).result.sync_info.latest_block_height
+        Submit-ModuleTx "settlement" @("create-settlement",
+            "--provider-id", "mock-bank", "--reward-id", "e2e-reward-1",
+            "--amount", "5000", "--currency", "USD",
+            "--payer-ref", "payer-1", "--payee-ref", "payee-1") | Out-Null
+
+        function E2E-Settlement-Id([long]$Nonce) {
+            $ms = New-Object System.IO.MemoryStream
+            $w = { param($s) $b = [System.Text.Encoding]::UTF8.GetBytes($s); $ms.Write($b, 0, $b.Length) }
+            & $w "pokd/settlement/v1"
+            & $w "mock-bank"
+            & $w ""
+            & $w "e2e-reward-1"
+            $be = [System.BitConverter]::GetBytes([uint64]5000)
+            [Array]::Reverse($be); $ms.Write($be, 0, 8)
+            $bn = [System.BitConverter]::GetBytes([uint64]$Nonce)
+            [Array]::Reverse($bn); $ms.Write($bn, 0, 8)
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            $hash = $sha.ComputeHash($ms.ToArray())
+            return (-join ($hash | ForEach-Object { $_.ToString("x2") }))
+        }
+        $settlementId = $null
+        for ($i = 0; $i -lt 40 -and $null -eq $settlementId; $i++) {
+            foreach ($nonce in ($h0)..($h0 + 40)) {
+                try {
+                    $q = Invoke-ChainQuery @("settlement", "settlement", (E2E-Settlement-Id $nonce))
+                    if ($q.settlement -and $q.settlement.status -eq "pending") { $settlementId = $q.settlement.settlement_id; break }
+                } catch { }
+            }
+            if ($null -eq $settlementId) { Start-Sleep -Seconds 1 }
+        }
+        if ($null -eq $settlementId) { throw "created settlement not found by deterministic id" }
+        Write-Host "settlement id: $settlementId (pending)"
+
+        # 7. Simulated PSP webhook (HMAC-SHA256 hex over raw body).
+        $body = "{`"idempotency_key`":`"$settlementId`",`"provider_ref`":`"psp-tx-e2e-1`",`"status`":`"succeeded`",`"amount`":5000,`"currency`":`"USD`"}"
+        $hmac = New-Object System.Security.Cryptography.HMACSHA256
+        $hmac.Key = [System.Text.Encoding]::UTF8.GetBytes($secret)
+        $sigBytes = $hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($body))
+        $sigHex = -join ($sigBytes | ForEach-Object { $_.ToString("x2") })
+        $whResp = Invoke-RestMethod -Uri "http://127.0.0.1:8080/webhooks/mock-bank" -Method Post `
+            -Body $body -ContentType "application/json" -Headers @{ "X-POKD-Signature" = $sigHex } -TimeoutSec 180
+        Write-Host "webhook response: $($whResp | ConvertTo-Json -Compress)"
+        if ($whResp.status -ne "succeeded") { throw "webhook did not confirm settlement" }
+
+        $settled = $null
+        for ($i = 0; $i -lt 30 -and $null -eq $settled; $i++) {
+            Start-Sleep -Seconds 2
+            try {
+                $q = Invoke-ChainQuery @("settlement", "settlement", $settlementId)
+                if ($q.settlement.status -eq "settled") { $settled = $q.settlement }
+            } catch { }
+        }
+        if ($null -eq $settled) { throw "settlement never became settled on-chain" }
+
+        # 8. Link + mark reward settled (node builder compensation recorded).
+        Submit-ModuleTx "economics" @("link-reward-settlement", "--reward-id", "e2e-reward-1", "--settlement-id", $settlementId) | Out-Null
+        Submit-ModuleTx "economics" @("mark-reward-settled", "--reward-id", "e2e-reward-1") | Out-Null
+
+        # Broadcast-sync returns after CheckTx; poll until the mark lands.
+        $rewardResp = $null
+        $state = $null
+        for ($i = 0; $i -lt 30 -and $state -ne "settled"; $i++) {
+            Start-Sleep -Seconds 2
+            try {
+                $rewardResp = Invoke-ChainQuery @("economics", "reward", "e2e-reward-1")
+                $state = $rewardResp.reward.state
+            } catch { }
+        }
+        if ($state -ne "settled") { throw "reward state is '$state', expected settled" }
+        Write-Host "PASS: node-builder compensation e2e (budget -> task -> proof -> reward -> webhook-settled settlement -> reward settled; amount=$($rewardResp.reward.amount) $($rewardResp.reward.currency), contributor=$($rewardResp.reward.contributor_did))"
+    } finally {
+        if ($gwProc) { Stop-Process -Id $gwProc.Id -Force -ErrorAction SilentlyContinue }
+        Stop-Network
+    }
+}
+
 Push-Location $script:ChainDir
 try {
     switch ($Action) {
@@ -776,6 +997,7 @@ try {
         "gov-test" { Initialize-Network; Test-GovernanceFlow }
         "home-test" { Initialize-Network; Test-HomeNode }
         "webhook-test" { Initialize-Network; Test-WebhookSettlement }
+        "e2e-test" { Initialize-Network; Test-EconomicsE2E }
     }
 } finally {
     Pop-Location

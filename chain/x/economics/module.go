@@ -133,6 +133,7 @@ func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "Budget", Use: "budget [budget-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "budget_id"}}},
 				{RpcMethod: "Task", Use: "task [task-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "task_id"}}},
 				{RpcMethod: "Reward", Use: "reward [reward-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "reward_id"}}},
+				{RpcMethod: "ProofsByDid", Use: "proofs-by-did [did]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "did"}}},
 				{RpcMethod: "Goodness", Use: "goodness [did]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "did"}}},
 				{RpcMethod: "BadgesByDid", Use: "badges-by-did [did]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "did"}}},
 				{RpcMethod: "Reputation", Use: "reputation [did]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "did"}}},
