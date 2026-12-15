@@ -664,6 +664,31 @@ function Test-WebhookSettlement {
             throw "gateway did not become ready"
         }
 
+        # Outbound event webhooks (developer side): example receiver +
+        # evtwebhook dispatcher subscribed to settlement_settled.
+        Push-Location $script:ChainDir
+        try {
+            go build -o build/evtwebhook.exe ./cmd/evtwebhook
+            if ($LASTEXITCODE -ne 0) { throw "evtwebhook build failed" }
+        } finally { Pop-Location }
+        Push-Location (Join-Path $script:Root "services\settlement-adapters")
+        try {
+            go build -o (Join-Path $script:ChainDir "build/evt-receiver.exe") ./examples/receiver
+            if ($LASTEXITCODE -ne 0) { throw "evt receiver build failed" }
+        } finally { Pop-Location }
+        $evtConfig = Join-Path $script:ChainDir "build/evt-subscriptions.json"
+        $evtCfgJson = '{"subscriptions":[{"id":"dapp-demo","url":"http://127.0.0.1:8090/webhook/pokd","secret":"evt-shared-secret","events":["settlement_settled"]}]}'
+        [System.IO.File]::WriteAllText($evtConfig, $evtCfgJson, (New-Object System.Text.UTF8Encoding($false)))
+        $env:POKD_WEBHOOK_SECRET = "evt-shared-secret"
+        $recvProc = Start-Process -FilePath (Join-Path $script:ChainDir "build/evt-receiver.exe") -ArgumentList @("-addr", ":8090") -PassThru -NoNewWindow `
+            -RedirectStandardOutput (Join-Path $script:ChainDir "build/evt-receiver.log") `
+            -RedirectStandardError (Join-Path $script:ChainDir "build/evt-receiver.err.log")
+        $evtProc = Start-Process -FilePath (Join-Path $script:ChainDir "build/evtwebhook.exe") -ArgumentList @(
+            "-node", "tcp://127.0.0.1:$rpc0", "-config", $evtConfig, "-chain-id", $ChainId) -PassThru -NoNewWindow `
+            -RedirectStandardOutput (Join-Path $script:ChainDir "build/evtwebhook.log") `
+            -RedirectStandardError (Join-Path $script:ChainDir "build/evtwebhook.err.log")
+        Write-Host "evtwebhook + receiver started (evt=$($evtProc.Id) recv=$($recvProc.Id))"
+
         $h0 = [int64](Invoke-RestMethod "http://127.0.0.1:$rpc0/status" -TimeoutSec 5).result.sync_info.latest_block_height
 
         # Create a settlement against the genesis mock-bank provider
@@ -763,6 +788,21 @@ function Test-WebhookSettlement {
             } catch { }
         }
         if ($null -eq $final) { throw "settlement never became settled on-chain" }
+
+        # Outbound delivery: evtwebhook must have POSTed settlement_settled
+        # to the example receiver (signed, deduped by event_id).
+        $evtDelivered = $false
+        for ($i = 0; $i -lt 20 -and -not $evtDelivered; $i++) {
+            Start-Sleep -Seconds 2
+            $recvLog = Get-Content (Join-Path $script:ChainDir "build/evt-receiver.log") -Raw -ErrorAction SilentlyContinue
+            if ($recvLog -match 'settlement_settled' -and $recvLog -match $settlementId) { $evtDelivered = $true }
+        }
+        if (-not $evtDelivered) {
+            Get-Content (Join-Path $script:ChainDir "build/evtwebhook.err.log") -Tail 5 -ErrorAction SilentlyContinue
+            Get-Content (Join-Path $script:ChainDir "build/evt-receiver.err.log") -Tail 5 -ErrorAction SilentlyContinue
+            throw "outbound evtwebhook delivery not observed at receiver"
+        }
+        Write-Host "outbound event delivered to developer receiver (settlement_settled)"
 
         # Per-provider secret isolation (audit R3-08): register a second
         # provider; mock-bank's secret must not sign for test-bank.
@@ -874,6 +914,8 @@ function Test-WebhookSettlement {
 
         Write-Host "PASS: universal webhook rail verified end-to-end (bad-sig 401, amount-mismatch 400, correct HMAC -> settled; provider=$($final.provider_id) amount=$($final.amount) $($final.currency); emergency pause drill passed)"
     } finally {
+        if ($evtProc) { Stop-Process -Id $evtProc.Id -Force -ErrorAction SilentlyContinue }
+        if ($recvProc) { Stop-Process -Id $recvProc.Id -Force -ErrorAction SilentlyContinue }
         if ($gwProc) { Stop-Process -Id $gwProc.Id -Force -ErrorAction SilentlyContinue }
         Stop-Network
     }

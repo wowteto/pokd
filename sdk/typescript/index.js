@@ -45,3 +45,4 @@ export class PokdClient {
 }
 
 export default PokdClient;
+export { computeWebhookSignature, verifyWebhookSignature } from "./webhook.js";
