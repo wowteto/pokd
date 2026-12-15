@@ -20,7 +20,7 @@
 param(
     [int]$Nodes = 4,
     [string]$ChainId = "pokd-localnet-1",
-    [ValidateSet("init", "start", "stop", "test", "authority-test", "per-test", "gov-test", "home-test", "webhook-test", "e2e-test", "restart")]
+    [ValidateSet("init", "start", "stop", "test", "authority-test", "per-test", "gov-test", "home-test", "webhook-test", "e2e-test", "export-test", "load-test", "restart")]
     [string]$Action = "test"
 )
 
@@ -984,6 +984,207 @@ function Test-EconomicsE2E {
     }
 }
 
+function Test-ExportImport {
+    # E10 rehearsal: create state, export genesis at height, wipe node data,
+    # re-init from the exported genesis with the same validator keys, and
+    # verify the chain continues past the export height with state intact.
+    $rpc0 = Get-Port 0 26657
+    $nodeHome0 = Get-NodeHome 0
+    $eiRoot = Join-Path $script:ChainDir "build/export-import"
+    $eiProcs = @()
+
+    Start-Network | Out-Null
+    try {
+        Wait-Rpc "http://127.0.0.1:$rpc0/status" {
+            $st = Invoke-RestMethod "http://127.0.0.1:$rpc0/status" -TimeoutSec 2
+            if ([int64]$st.result.sync_info.latest_block_height -ge 12) { $st } else { $null }
+        } | Out-Null
+
+        $validatorAddr = (Invoke-Pokdd keys show validator -a --keyring-backend test --home $nodeHome0).Trim()
+        # State to preserve across export/import: an economics budget held by
+        # the seeded local-holder party (identity has no query service, so the
+        # budget query is the continuity proof).
+        $txArgs = @("tx", "economics", "register-budget",
+            "--budget-id", "export-budget-1", "--holder-did", "did:pokd:local-holder",
+            "--funding-source", "foundation_grant", "--funding-evidence-hash", ("ab" * 32),
+            "--currency", "USD", "--total-amount", "7777",
+            "--from", "validator", "--keyring-backend", "test", "--home", $nodeHome0,
+            "--chain-id", $ChainId, "--node", "tcp://127.0.0.1:$rpc0",
+            "--yes", "--gas", "auto", "--gas-adjustment", "1.5", "--fees", "0upokd", "--output", "json")
+        $raw = Invoke-Pokdd @txArgs
+        $resp = $raw | ConvertFrom-Json
+        if ($resp.code -ne 0) { throw "register-budget rejected: code=$($resp.code) log=$($resp.raw_log)" }
+        Write-Host "state created: budget export-budget-1 tx=$($resp.txhash)"
+        # Broadcast-sync returns after CheckTx; wait until the tx is committed
+        # and visible before exporting (else export misses the state).
+        $visible = $false
+        for ($i = 0; $i -lt 30 -and -not $visible; $i++) {
+            Start-Sleep -Seconds 2
+            try {
+                $q0 = (Invoke-Pokdd query economics budget export-budget-1 --home $nodeHome0 --node "tcp://127.0.0.1:$rpc0" --output json) | ConvertFrom-Json
+                if ($q0.budget.budget_id -eq "export-budget-1") { $visible = $true }
+            } catch { }
+        }
+        if (-not $visible) { throw "budget never became queryable before export" }
+        Write-Host "budget visible on-chain before export"
+
+        $exportHeight = [int64](Invoke-RestMethod "http://127.0.0.1:$rpc0/status" -TimeoutSec 3).result.sync_info.latest_block_height
+        Write-Host "export height will be >= $exportHeight"
+
+        Stop-Network
+        Start-Sleep -Seconds 3
+
+        # Export genesis (stdout JSON; strip any log preamble/ANSI noise —
+        # anchor on the genesis object start, log lines contain braces too).
+        $exportedRaw = Invoke-Pokdd export --home $nodeHome0
+        $anchor = $exportedRaw.IndexOf('{"app_name"')
+        $lastBrace = $exportedRaw.LastIndexOf('}')
+        if ($anchor -lt 0 -or $lastBrace -le $anchor) { throw "export output contains no genesis JSON object" }
+        $exported = $exportedRaw.Substring($anchor, $lastBrace - $anchor + 1)
+        New-Item -ItemType Directory -Force -Path $eiRoot | Out-Null
+        $exportPath = Join-Path $eiRoot "genesis-exported.json"
+        [System.IO.File]::WriteAllText($exportPath, $exported, (New-Object System.Text.UTF8Encoding($false)))
+        Write-Host "exported genesis: $exportPath ($((Get-Item $exportPath).Length) bytes)"
+
+        # Fresh homes: copy configs + validator/node keys, drop chain data,
+        # replace genesis with the exported one.
+        if (Test-Path $eiRoot) { } # keep export file; remove prior homes below
+        for ($i = 0; $i -lt $Nodes; $i++) {
+            $src = Get-NodeHome $i
+            $dst = Join-Path $eiRoot "node$i"
+            if (Test-Path $dst) { Remove-Item -Recurse -Force $dst }
+            Copy-Item -Recurse -Force $src $dst
+            # Drop chain data but KEEP priv_validator_state.json (CometBFT
+            # refuses to start without it in a copied home).
+            Get-ChildItem (Join-Path $dst "data") -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -ne "priv_validator_state.json" } |
+                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -Force (Join-Path $dst "node.pid") -ErrorAction SilentlyContinue
+            Copy-Item -Force $exportPath (Join-Path $dst "config/genesis.json")
+        }
+
+        # Start imported network.
+        for ($i = 0; $i -lt $Nodes; $i++) {
+            $eiHome = Join-Path $eiRoot "node$i"
+            $p = Start-Process -FilePath $script:Binary -ArgumentList @("start", "--home", $eiHome) -PassThru -NoNewWindow `
+                -RedirectStandardOutput (Join-Path $eiRoot "node$i.log") -RedirectStandardError (Join-Path $eiRoot "node$i.err.log")
+            $eiProcs += $p
+            if ($i -lt ($Nodes - 1)) { Start-Sleep -Seconds 3 }
+        }
+
+        $expectedMin = $exportHeight
+        $finalHeight = 0
+        for ($attempt = 0; $attempt -lt 45; $attempt++) {
+            Start-Sleep -Seconds 2
+            try {
+                $st = Invoke-RestMethod "http://127.0.0.1:$rpc0/status" -TimeoutSec 2
+                $finalHeight = [int64]$st.result.sync_info.latest_block_height
+                if ($finalHeight -ge ($expectedMin + 3)) { break }
+            } catch { }
+        }
+        Write-Host "imported chain height: $finalHeight (export was >= $expectedMin)"
+        if ($finalHeight -lt ($expectedMin + 3)) { throw "imported chain did not continue past export height (final=$finalHeight)" }
+
+        # State continuity: budget created before export is still queryable
+        # with identical amount/currency after import.
+        $qRaw = Invoke-Pokdd query economics budget export-budget-1 --home (Join-Path $eiRoot "node0") --node "tcp://127.0.0.1:$rpc0" --output json
+        $q = $qRaw | ConvertFrom-Json
+        if ($q.budget.budget_id -ne "export-budget-1" -or $q.budget.total_amount -ne "7777" -or $q.budget.currency -ne "USD") {
+            throw "exported state missing/mismatched budget: $($qRaw.Substring(0, [Math]::Min(400, $qRaw.Length)))"
+        }
+        Write-Host "PASS: export/import continuity (exported at >=$expectedMin, imported chain at $finalHeight, budget export-budget-1 7777 USD intact)"
+    } finally {
+        foreach ($p in $eiProcs) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+        Stop-Network
+    }
+}
+
+function Test-LoadBasic {
+    # E12 basic measurements on a single-host devnet (honest scope: these are
+    # local numbers for regression tracking, NOT mainnet performance claims).
+    # Measures block rate, RPC status latency, and sequential CLI tx throughput
+    # (dominated by pokdd process startup — labelled as such in the output).
+    $rpc0 = Get-Port 0 26657
+    $nodeHome0 = Get-NodeHome 0
+
+    Start-Network | Out-Null
+    try {
+        Wait-Rpc "http://127.0.0.1:$rpc0/status" {
+            $st = Invoke-RestMethod "http://127.0.0.1:$rpc0/status" -TimeoutSec 2
+            if ([int64]$st.result.sync_info.latest_block_height -ge 15) { $st } else { $null }
+        } | Out-Null
+
+        $h1 = [int64](Invoke-RestMethod "http://127.0.0.1:$rpc0/status" -TimeoutSec 3).result.sync_info.latest_block_height
+        Start-Sleep -Seconds 30
+        $h2 = [int64](Invoke-RestMethod "http://127.0.0.1:$rpc0/status" -TimeoutSec 3).result.sync_info.latest_block_height
+        $blocks = $h2 - $h1
+        $blocksPerSec = [Math]::Round($blocks / 30.0, 3)
+        Write-Host "block rate: $blocks blocks in 30s = $blocksPerSec/s (avg block time $(if ($blocks -gt 0) { [Math]::Round(30.0 / $blocks, 2) } else { 'inf' })s)"
+
+        # RPC status latency (30 sequential curl calls).
+        $lat = @()
+        for ($i = 0; $i -lt 30; $i++) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            & curl.exe --silent --max-time 5 "http://127.0.0.1:$rpc0/status" *> $null
+            $sw.Stop()
+            $lat += $sw.Elapsed.TotalMilliseconds
+        }
+        $latSorted = $lat | Sort-Object
+        $avgMs = [Math]::Round(($lat | Measure-Object -Average).Average, 1)
+        $p95Ms = [Math]::Round($latSorted[[int]($latSorted.Count * 0.95)], 1)
+        Write-Host "rpc /status latency ms: avg=$avgMs p95=$p95Ms min=$([Math]::Round($latSorted[0],1)) max=$([Math]::Round($latSorted[-1],1))"
+
+        # Sequential tx throughput (CLI-bound; measures end-to-end submission
+        # rate of this harness, labeled as such).
+        $validatorAddr = (Invoke-Pokdd keys show validator -a --keyring-backend test --home $nodeHome0).Trim()
+        $txCount = 20
+        $txOk = 0
+        $swTx = [System.Diagnostics.Stopwatch]::StartNew()
+        for ($i = 0; $i -lt $txCount; $i++) {
+            # Explicit on-chain sequence avoids rapid-fire sequence races.
+            $seq = $null
+            try {
+                $accRaw = Invoke-Pokdd query auth account $validatorAddr --home $nodeHome0 --node "tcp://127.0.0.1:$rpc0" --output json
+                $m = [regex]::Match($accRaw, '"sequence":"(\d+)"')
+                if ($m.Success) { $seq = $m.Groups[1].Value }
+            } catch { }
+            $txArgs = @("tx", "identity", "register-party", "--did", "did:pokd:load-$i",
+                "--controller-addresses", $validatorAddr,
+                "--from", "validator", "--keyring-backend", "test", "--home", $nodeHome0,
+                "--chain-id", $ChainId, "--node", "tcp://127.0.0.1:$rpc0")
+            if ($seq) { $txArgs += @("--sequence", $seq) }
+            $txArgs += @("--yes", "--gas", "auto", "--gas-adjustment", "1.5", "--fees", "0upokd", "--output", "json")
+            try {
+                $raw = Invoke-Pokdd @txArgs
+                $resp = $raw | ConvertFrom-Json
+                if ($resp.code -eq 0) { $txOk++ }
+            } catch {
+                # count and continue
+            }
+            # Space beyond one block time (devnet timeout_commit ~6s) so each
+            # tx lands in its own block; measures sustainable sequential rate.
+            Start-Sleep -Seconds 7
+        }
+        $swTx.Stop()
+        $txPerSec = [Math]::Round($txOk / $swTx.Elapsed.TotalSeconds, 3)
+        Write-Host "tx submission (sequential CLI, $txOk/$txCount succeeded): $txPerSec/s wall=$([Math]::Round($swTx.Elapsed.TotalSeconds,1))s"
+
+        $result = [ordered]@{
+            measuredAtUtc  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            scope          = "single-host 4-validator devnet (localnet.ps1 load-test); NOT mainnet performance"
+            blocksPerSec   = $blocksPerSec
+            blocksIn30s    = $blocks
+            rpcStatusMs    = @{ avg = $avgMs; p95 = $p95Ms }
+            txSequential   = @{ attempted = $txCount; succeeded = $txOk; perSec = $txPerSec; note = "CLI-bound sequential submission from one account (explicit sequence); not network TPS. Block rate is bounded by devnet timeout_commit, not capacity." }
+        }
+        $outPath = Join-Path $script:ChainDir "build/load-test-result.json"
+        $result | ConvertTo-Json -Depth 5 | Set-Content -Path $outPath -Encoding UTF8
+        Write-Host "PASS: load measurements recorded to $outPath (blocks/s=$blocksPerSec rpcAvgMs=$avgMs txSequential/s=$txPerSec CLI-bound)"
+    } finally {
+        Stop-Network
+    }
+}
+
 Push-Location $script:ChainDir
 try {
     switch ($Action) {
@@ -998,6 +1199,8 @@ try {
         "home-test" { Initialize-Network; Test-HomeNode }
         "webhook-test" { Initialize-Network; Test-WebhookSettlement }
         "e2e-test" { Initialize-Network; Test-EconomicsE2E }
+        "export-test" { Initialize-Network; Test-ExportImport }
+        "load-test" { Initialize-Network; Test-LoadBasic }
     }
 } finally {
     Pop-Location

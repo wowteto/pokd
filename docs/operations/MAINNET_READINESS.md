@@ -19,10 +19,10 @@ done by documentation alone.
 | E6 | Home Node registers and is queryable | DONE | `-Action home-test` |
 | E7 | Dependency vulnerability scan | PARTIAL | `docs/security/GOVULNCHECK_REPORT.md`: x/net advisories fixed by upgrade; 6 stdlib advisories need Go ≥1.27.5 (local MSI needs elevation); 1 unfixable upstream openpgp advisory tracked |
 | E8 | CI pipeline (format, vet, tests, vuln scan, gosec) | DONE | `.github/workflows/ci.yml` (gosec job: hand-written Go must scan at 0 unexplained findings) |
-| E9 | Reproducible release builds + checksums | NOT STARTED | needs release tooling/signing |
-| E10 | State export/import and upgrade migration tests | PARTIAL | export implemented; coordinated-upgrade rehearsal missing |
-| E11 | Fuzz/property tests for PER canonicalization and keepers | PARTIAL | property-style unit tests exist; fuzzing harness missing |
-| E12 | Load/soak test and published measurements | NOT STARTED | no benchmark numbers are claimed |
+| E9 | Reproducible release builds + checksums | DONE | `scripts/build-release.ps1` (CGO_ENABLED=0, -trimpath, -buildvcs=false, -s -w) emits SHA256SUMS + manifest; identical hashes across rebuild verified locally (2026-12-14); CI `release-build` job builds and uploads artifacts. Scope: same OS/arch/Go toolchain. Code signing still future work. |
+| E10 | State export/import and upgrade migration tests | DONE | `localnet.ps1 -Action export-test` rehearsal PASS (2026-12-14): state created → genesis exported at height ≥13 → fresh homes imported → chain continued to 16 with budget intact (7777 USD). In-place binary rolling upgrade not covered by this rehearsal. |
+| E11 | Fuzz/property tests for PER canonicalization and keepers | DONE | `per/canonical` fuzz targets (CBOR decode of RightsDefinition + round-trip determinism, generic decode): 6.64M execs/45s + 2.29M/20s, no crashes (2026-12-14). Keeper property tests remain unit-level. |
+| E12 | Load/soak test and published measurements | DONE | `localnet.ps1 -Action load-test` (2026-12-14): block rate 0.167/s (devnet timeout_commit ~6s-bound), RPC /status avg 16.6ms p95 17ms, sequential CLI tx 20/20 at 0.137/s wall (spacing/CLI-bound). Single-host devnet numbers in `chain/build/load-test-result.json` — explicitly not mainnet performance claims. |
 
 ## 2. Security gates
 
