@@ -42,6 +42,26 @@ export class PokdClient {
   broadcastTxSync(txBytesBase64) {
     return this.#call("broadcast_tx_sync", { tx: txBytesBase64 });
   }
+
+  /** Broadcasts and waits for inclusion; returns the deliver result. */
+  broadcastTxCommit(txBytesBase64) {
+    return this.#call("broadcast_tx_commit", { tx: txBytesBase64 });
+  }
+
+  /** ABCI query (gRPC services). dataHex is hex-encoded request proto. */
+  abciQuery(path, dataHex = "", height = 0) {
+    const params = { path, data: dataHex };
+    if (height > 0) params.height = String(height);
+    return this.#call("abci_query", params);
+  }
+
+  /** Decodes an abci_query response value (base64) to bytes. */
+  static decodeAbciValue(result) {
+    const b64 = result?.response?.value ?? "";
+    if (typeof Buffer !== "undefined") return new Uint8Array(Buffer.from(b64, "base64"));
+    const bin = atob(b64);
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  }
 }
 
 export default PokdClient;

@@ -171,7 +171,7 @@ func main() {
 	fmt.Printf("mobilegw owner=%s chain=%s listen=%s\n", g.owner, g.chainID, *listen)
 	server := &http.Server{ //nolint:gosec // timeouts are set below
 		Addr:              *listen,
-		Handler:           g.withAuth(http.MaxBytesHandler(mux, 1<<20)),
+		Handler:           withCors(g.withAuth(http.MaxBytesHandler(mux, 1<<20))),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -185,6 +185,23 @@ func main() {
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "mobilegw:", err)
 	os.Exit(1)
+}
+
+// withCors adds permissive CORS headers. The gateway is a public relay for
+// browser wallets/explorers; it only reads chain state or relays signed
+// user transactions, so wildcard CORS is appropriate here (auth, where
+// configured, is enforced by withAuth inside).
+func withCors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-POKD-Token, X-POKD-Signature")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // withAuth requires the shared API token (X-POKD-Token header) on every route

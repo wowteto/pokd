@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POKD Wallet & Explorer</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b0e14; --card:#151a24; --line:#263046; --txt:#e6edf3; --mut:#9fb0c3; --bad:#f85149; --warn:#d29922; --ok:#3fb950; --link:#58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--txt); }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 24px; margin: 0 0 2px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  .sub { color: var(--mut); font-size: 13px; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 880px) { .grid { grid-template-columns: 1fr; } }
+  .card { border:1px solid var(--line); background:var(--card); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+  button { background:#212a3a; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 14px; cursor:pointer; font-size:14px; }
+  button:hover { background:#2a364c; }
+  button.primary { border-color: var(--link); color: var(--link); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  input, select { background:#0d1117; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; }
+  input[type="text"], input[type="password"] { min-width: 220px; }
+  .mono { font-family: ui-monospace, monospace; font-size: 12.5px; word-break: break-all; }
+  .mut { color: var(--mut); font-size: 12.5px; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  table { width:100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align: top; }
+  th { color: var(--mut); font-weight:600; }
+  pre { background:#0d1117; border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; font-size:12px; max-height:260px; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11px; border:1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <h1>POKD Wallet &amp; Explorer</h1>
+  <p class="sub">Non-custodial wallet + block explorer. Keys never leave this page. Testnet units have no value; <span class="warn">upokd user-to-user transfers are disabled by design</span> (the send demo shows the chain's honest rejection).</p>
+
+  <div class="card">
+    <div class="row">
+      <label for="network">Network</label>
+      <select id="network">
+        <option value="local">Local Devnet (127.0.0.1)</option>
+        <option value="testnet" selected>Public Testnet (pokd-testnet-1)</option>
+        <option value="mainnet">Mainnet (not launched — disabled)</option>
+      </select>
+      <span id="netStatus" class="mut">connecting…</span>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Wallet</h2>
+      <div class="row">
+        <button id="btnCreate" class="primary">Create wallet</button>
+        <input id="importKey" type="text" placeholder="Private key hex (64 chars)" class="mono">
+        <button id="btnImport">Import</button>
+      </div>
+      <div class="row">
+        <input id="keystoreFile" type="file" accept=".json">
+        <input id="keystorePass" type="password" placeholder="Keystore password">
+        <button id="btnKsImport">Import keystore</button>
+        <button id="btnKsExport" disabled>Export keystore</button>
+      </div>
+      <div id="walletInfo" class="mono mut">No wallet loaded. Create one or import a private key.</div>
+      <div id="walletWarn" class="bad mono"></div>
+      <div class="row" style="margin-top:12px">
+        <input id="sendTo" type="text" placeholder="Recipient address (pokd1...)" class="mono">
+        <input id="sendAmt" type="text" placeholder="Amount (upokd)" style="width:130px">
+        <button id="btnSend" disabled>Sign &amp; send</button>
+      </div>
+      <div id="sendResult" class="mono mut"></div>
+      <div class="row">
+        <input id="didInput" type="text" placeholder="PER holder DID (e.g. did:pokd:local-holder)" class="mono">
+        <button id="btnPer">PER portfolio</button>
+      </div>
+      <pre id="perOut">PER portfolio appears here (via network gateway).</pre>
+    </div>
+
+    <div class="card">
+      <h2>Network</h2>
+      <div id="netStats" class="mono mut">loading…</div>
+      <h2 style="margin-top:14px">Validators</h2>
+      <table><thead><tr><th>Address</th><th>Power</th></tr></thead><tbody id="valBody"></tbody></table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Latest blocks</h2>
+    <table><thead><tr><th>Height</th><th>Time (UTC)</th><th>Txs</th><th>Hash</th></tr></thead><tbody id="blockBody"></tbody></table>
+  </div>
+
+  <div class="card">
+    <h2>Transaction lookup</h2>
+    <div class="row">
+      <input id="txHash" type="text" placeholder="Tx hash (hex)" class="mono" style="min-width:340px">
+      <button id="btnTx">Look up</button>
+    </div>
+    <pre id="txOut">—</pre>
+  </div>
+
+  <p class="mut">Signing is always explicit: this page shows you the transaction before you confirm. Mainnet signing stays disabled until launch gates close (see MAINNET_LAUNCH_CHECKLIST.md).</p>
+</main>
+
+<script type="module">
+import { PokdClient } from "../../sdk/typescript/index.js";
+import { getNetwork, assertSigningAllowed } from "../../sdk/typescript/networks.js";
+import { createWallet, importWallet, exportKeystore, importKeystore } from "../../sdk/typescript/wallet.js";
+import { signTx, msgSendValue } from "../../sdk/typescript/tx.js";
+import { queryAccount, queryBalance, queryRightsByHolder } from "../../sdk/typescript/per.js";
+
+const $ = (id) => document.getElementById(id);
+let network = getNetwork($("network").value);
+let client = new PokdClient(network.rpc);
+let wallet = null;
+
+function setNetStatus(text, cls) {
+  const el = $("netStatus");
+  el.textContent = text;
+  el.className = "mut " + (cls || "");
+}
+
+async function refreshNetwork() {
+  try {
+    const st = await client.status();
+    const h = st.sync_info.latest_block_height;
+    setNetStatus(`height ${h} · chain ${st.node_info.network}`, "ok");
+    $("netStats").textContent =
+      `chain=${st.node_info.network} height=${h} catching_up=${st.sync_info.catching_up} latest_block_time=${st.sync_info.latest_block_time}`;
+    const vals = await client.validators(Number(h));
+    $("valBody").innerHTML = "";
+    for (const v of vals.validators) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td class="mono">${v.address}</td><td>${v.voting_power}</td>`;
+      $("valBody").appendChild(tr);
+    }
+    const rows = [];
+    for (let height = Number(h); height > Number(h) - 10 && height > 0; height--) {
+      const b = await client.block(height);
+      const blk = b.block;
+      rows.push(`<tr><td>${height}</td><td>${blk.header.time}</td><td>${blk.data.txs?.length ?? 0}</td><td class="mono">${blk.header.hash ?? blk.hash ?? ""}</td></tr>`);
+    }
+    $("blockBody").innerHTML = rows.join("");
+  } catch (e) {
+    setNetStatus(`unreachable: ${e.message}`, "bad");
+  }
+}
+
+$("network").addEventListener("change", () => {
+  network = getNetwork($("network").value);
+  client = new PokdClient(network.rpc || "http://127.0.0.1:26657");
+  const mainnet = network.id === "mainnet";
+  $("btnSend").disabled = mainnet || !wallet;
+  setNetStatus(mainnet ? "mainnet not launched — reserved" : "connecting…");
+  if (!mainnet) refreshNetwork();
+});
+
+async function showWallet() {
+  if (!wallet) return;
+  let balance = "?";
+  try { balance = (await queryBalance(client, wallet.address)).amount; } catch {}
+  $("walletInfo").innerHTML =
+    `address: <b>${wallet.address}</b><br>balance: ${balance} upokd<br>public key: ${Array.from(wallet.publicKey, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  $("btnSend").disabled = !network.signingEnabled;
+  $("btnKsExport").disabled = false;
+}
+
+$("btnCreate").addEventListener("click", async () => {
+  wallet = await createWallet(network.bech32Prefix);
+  $("walletWarn").textContent = "Back up your keystore now — there is no recovery without it.";
+  await showWallet();
+});
+
+$("btnImport").addEventListener("click", async () => {
+  try {
+    wallet = await importWallet($("importKey").value.trim(), network.bech32Prefix);
+    $("walletWarn").textContent = "";
+    await showWallet();
+  } catch (e) {
+    $("walletWarn").textContent = "import failed: " + e.message;
+  }
+});
+
+$("btnKsExport").addEventListener("click", async () => {
+  const pass = $("keystorePass").value;
+  if (!pass) { $("walletWarn").textContent = "set a keystore password first"; return; }
+  const json = await exportKeystore(wallet, pass);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  a.download = `pokd-keystore-${wallet.address.slice(0, 16)}.json`;
+  a.click();
+});
+
+$("btnKsImport").addEventListener("click", async () => {
+  const file = $("keystoreFile").files[0];
+  if (!file) { $("walletWarn").textContent = "choose a keystore file"; return; }
+  try {
+    wallet = await importKeystore(await file.text(), $("keystorePass").value, network.bech32Prefix);
+    $("walletWarn").textContent = "";
+    await showWallet();
+  } catch (e) {
+    $("walletWarn").textContent = "keystore import failed: " + e.message;
+  }
+});
+
+$("btnSend").addEventListener("click", async () => {
+  const out = $("sendResult");
+  try {
+    assertSigningAllowed(network);
+    const to = $("sendTo").value.trim();
+    const amount = $("sendAmt").value.trim();
+    if (!to || !amount) throw new Error("recipient and amount required");
+    if (!confirm(`Sign and broadcast MsgSend of ${amount} upokd to ${to} on ${network.chainId}?`)) return;
+    let acc = { accountNumber: 0, sequence: 0 };
+    try { acc = await queryAccount(client, wallet.address); } catch {}
+    const { txBytesBase64 } = await signTx({
+      wallet, network, accountNumber: acc.accountNumber, sequence: acc.sequence,
+      messages: [{ typeUrl: "/cosmos.bank.v1.MsgSend", value: msgSendValue(wallet.address, to, amount, "upokd") }],
+    });
+    out.textContent = "broadcasting…";
+    const res = await client.broadcastTxCommit(txBytesBase64);
+    const code = res.deliver_tx?.code ?? res.check_tx?.code;
+    out.innerHTML = `included at height ${res.height} · deliver_code=${code}<br>${(res.deliver_tx?.log || "").slice(0, 400)}`;
+    out.className = "mono " + (code === 0 ? "ok" : "warn");
+  } catch (e) {
+    out.textContent = "failed: " + e.message;
+    out.className = "mono bad";
+  }
+});
+
+$("btnPer").addEventListener("click", async () => {
+  const did = $("didInput").value.trim();
+  const out = $("perOut");
+  if (!did) { out.textContent = "enter a holder DID"; return; }
+  out.textContent = "loading…";
+  try {
+    if (network.gateway) {
+      const res = await fetch(`${network.gateway}/query/rights?holder=${encodeURIComponent(did)}`);
+      const data = await res.json();
+      out.textContent = JSON.stringify(data, null, 2).slice(0, 6000);
+    } else {
+      const rights = await queryRightsByHolder(client, did);
+      out.textContent = JSON.stringify(rights, null, 2).slice(0, 6000);
+    }
+  } catch (e) {
+    out.textContent = "PER query failed: " + e.message;
+  }
+});
+
+$("btnTx").addEventListener("click", async () => {
+  const hash = $("txHash").value.trim();
+  try {
+    const res = await client.txByHash(hash);
+    $("txOut").textContent = JSON.stringify(res, null, 2).slice(0, 6000);
+  } catch (e) {
+    $("txOut").textContent = "lookup failed: " + e.message;
+  }
+});
+
+refreshNetwork();
+setInterval(() => { if (network.id !== "mainnet") refreshNetwork(); }, 15000);
+</script>
+</body>
+</html>
