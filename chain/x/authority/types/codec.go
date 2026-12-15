@@ -19,6 +19,7 @@ func RegisterInterfaces(registry codectypes.InterfaceRegistry) {
 		&MsgRemoveValidator{},
 		&MsgUpdateValidatorPower{},
 		&MsgRotateConsensusKey{},
+		&MsgRecordEquivocationEvidence{},
 	)
 	msgservice.RegisterMsgServiceDesc(registry, &_Msg_serviceDesc)
 }

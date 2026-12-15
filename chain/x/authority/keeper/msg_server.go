@@ -46,3 +46,11 @@ func (m msgServer) RotateConsensusKey(ctx context.Context, msg *types.MsgRotateC
 	}
 	return &types.MsgRotateConsensusKeyResponse{}, nil
 }
+
+func (m msgServer) RecordEquivocationEvidence(ctx context.Context, msg *types.MsgRecordEquivocationEvidence) (*types.MsgRecordEquivocationEvidenceResponse, error) {
+	evidenceID, err := m.Keeper.RecordEquivocationEvidence(sdk.UnwrapSDKContext(ctx), msg)
+	if err != nil {
+		return nil, err
+	}
+	return &types.MsgRecordEquivocationEvidenceResponse{EvidenceId: evidenceID}, nil
+}

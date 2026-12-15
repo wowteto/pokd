@@ -123,6 +123,7 @@ func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "RemoveValidator", Use: "remove-validator"},
 				{RpcMethod: "UpdateValidatorPower", Use: "update-validator-power"},
 				{RpcMethod: "RotateConsensusKey", Use: "rotate-consensus-key"},
+				{RpcMethod: "RecordEquivocationEvidence", Use: "record-equivocation-evidence"},
 			},
 		},
 	}

@@ -2,15 +2,19 @@
 
 ## Status
 
-POKD is pre-alpha. **No security audit has been performed.** No code in this
-repository has been independently reviewed, formally verified, or deployed to a
-public network. Do not use it to protect real economic rights or real funds.
+POKD is pre-alpha. An internal AI security audit was performed on 2026-12-14
+(`docs/security/AI_SECURITY_AUDIT_2026-12-14.md`, including an independent
+read-only reviewer-agent session whose findings F-01–F-17 were remediated).
+**No independent third-party audit has been performed**, and nothing has been
+formally verified or deployed to a public network. Do not use it to protect
+real economic rights or real funds.
 
 ## Reporting a vulnerability
 
 - Do **not** open a public issue containing exploit details.
-- Contact the maintainers privately. A dedicated channel (e.g. GitHub security
-  advisories) will be published once public repository hosting is established.
+- Report privately via GitHub Private Vulnerability Reporting:
+  https://github.com/wowteto/pokd/security/advisories/new (enabled 2026-12-14).
+  Reports there are visible only to repository maintainers until disclosure.
 - Include: affected component, version/commit, reproduction steps or proof of
   concept, impact assessment, and whether you intend to disclose publicly.
 - We aim to acknowledge within 7 days, provide a remediation plan within 30 days,

@@ -115,6 +115,49 @@ func (k Keeper) deleteValidator(ctx sdk.Context, operatorID string) error {
 	return k.storeService.OpenKVStore(ctx).Delete(types.ValidatorKey(operatorID))
 }
 
+// --- equivocation evidence (C6) ---
+
+func (k Keeper) setEvidence(ctx sdk.Context, ev *types.EquivocationEvidenceRecord) error {
+	bz, err := k.cdc.Marshal(ev)
+	if err != nil {
+		return err
+	}
+	return k.storeService.OpenKVStore(ctx).Set(types.EquivocationKey(ev.EvidenceId), bz)
+}
+
+// GetEvidence returns an evidence record by id.
+func (k Keeper) GetEvidence(ctx sdk.Context, evidenceID string) (*types.EquivocationEvidenceRecord, bool, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.EquivocationKey(evidenceID))
+	if err != nil || bz == nil {
+		return nil, false, err
+	}
+	ev := &types.EquivocationEvidenceRecord{}
+	if err := k.cdc.Unmarshal(bz, ev); err != nil {
+		return nil, false, err
+	}
+	return ev, true, nil
+}
+
+// GetAllEvidence returns every recorded evidence record.
+func (k Keeper) GetAllEvidence(ctx sdk.Context) ([]*types.EquivocationEvidenceRecord, error) {
+	st := k.storeService.OpenKVStore(ctx)
+	it, err := st.Iterator(types.EquivocationKeyPrefix, types.PrefixEndBytes(types.EquivocationKeyPrefix))
+	if err != nil {
+		return nil, err
+	}
+	defer it.Close()
+	out := make([]*types.EquivocationEvidenceRecord, 0)
+	for ; it.Valid(); it.Next() {
+		ev := &types.EquivocationEvidenceRecord{}
+		if err := k.cdc.Unmarshal(it.Value(), ev); err != nil {
+			return nil, err
+		}
+		out = append(out, ev)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].EvidenceId < out[j].EvidenceId })
+	return out, nil
+}
+
 func (k Keeper) validateSet(ctx sdk.Context, validators []*types.ValidatorRecord) (*types.Params, error) {
 	params, err := k.GetParams(ctx)
 	if err != nil {
@@ -157,6 +200,11 @@ func (k Keeper) InitGenesis(ctx sdk.Context, gs *types.GenesisState) ([]abci.Val
 		}
 		updates = append(updates, abci.Ed25519ValidatorUpdate(v.ConsensusPubkey, v.Power))
 	}
+	for _, ev := range gs.EquivocationEvidence {
+		if err := k.setEvidence(ctx, ev); err != nil {
+			return nil, err
+		}
+	}
 
 	sortUpdates(updates)
 	return updates, nil
@@ -172,7 +220,11 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &types.GenesisState{Validators: validators, Params: params}, nil
+	evidence, err := k.GetAllEvidence(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &types.GenesisState{Validators: validators, Params: params, EquivocationEvidence: evidence}, nil
 }
 
 // --- end blocker ---
@@ -433,6 +485,48 @@ func (k Keeper) RotateConsensusKey(ctx sdk.Context, msg *types.MsgRotateConsensu
 		sdk.NewAttribute(types.AttributePubkey, fmt.Sprintf("%X->%X", oldPubkey, record.ConsensusPubkey)),
 	)
 	return nil
+}
+
+// RecordEquivocationEvidence stores cryptographic double-signing evidence
+// for an operator (C6). Authority-only. Recording evidence does not remove
+// the validator by itself: the authority removes the operator via the normal
+// removal path citing this evidence id (detect -> record -> remove).
+func (k Keeper) RecordEquivocationEvidence(ctx sdk.Context, msg *types.MsgRecordEquivocationEvidence) (string, error) {
+	if err := k.checkAuthority(ctx, msg.Authority); err != nil {
+		return "", err
+	}
+	if _, found, err := k.GetValidator(ctx, msg.OperatorId); err != nil {
+		return "", err
+	} else if !found {
+		return "", errorsmod.Wrapf(types.ErrNotFound, "operator %s", msg.OperatorId)
+	}
+	record := &types.EquivocationEvidenceRecord{
+		EvidenceId:     types.EquivocationEvidenceID(msg.OperatorId, msg.Height, msg.Round, msg.VoteAHash, msg.VoteBHash),
+		OperatorId:     msg.OperatorId,
+		Height:         msg.Height,
+		Round:          msg.Round,
+		VoteAHash:      msg.VoteAHash,
+		VoteBHash:      msg.VoteBHash,
+		RecordedHeight: ctx.BlockHeight(),
+	}
+	if err := record.Validate(); err != nil {
+		return "", errorsmod.Wrap(types.ErrInvalidEvidence, err.Error())
+	}
+	if _, found, err := k.GetEvidence(ctx, record.EvidenceId); err != nil {
+		return "", err
+	} else if found {
+		return "", errorsmod.Wrapf(types.ErrDuplicate, "evidence %s", record.EvidenceId)
+	}
+	if err := k.setEvidence(ctx, record); err != nil {
+		return "", err
+	}
+	emit(ctx, types.EventEquivocation,
+		sdk.NewAttribute(types.AttributeEvidenceID, record.EvidenceId),
+		sdk.NewAttribute(types.AttributeOperatorID, record.OperatorId),
+		sdk.NewAttribute("height", fmt.Sprintf("%d", record.Height)),
+		sdk.NewAttribute("round", fmt.Sprintf("%d", record.Round)),
+	)
+	return record.EvidenceId, nil
 }
 
 // --- helpers ---

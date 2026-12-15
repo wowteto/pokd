@@ -281,3 +281,65 @@ func TestRotateConsensusKey(t *testing.T) {
 	require.True(t, found)
 	require.Equal(t, "did:pokd:op3", op)
 }
+
+func TestRecordEquivocationEvidence(t *testing.T) {
+	k, ctx := setupInitialized(t)
+	srv := keeper.NewMsgServerImpl(k)
+	hashA := bytes.Repeat([]byte{0xAA}, 32)
+	hashB := bytes.Repeat([]byte{0xBB}, 32)
+
+	resp, err := srv.RecordEquivocationEvidence(sdk.WrapSDKContext(ctx), &types.MsgRecordEquivocationEvidence{
+		Authority: authorityAddr(), OperatorId: "did:pokd:op1",
+		Height: 42, Round: 1, VoteAHash: hashA, VoteBHash: hashB,
+	})
+	require.NoError(t, err)
+	require.Equal(t, types.EquivocationEvidenceID("did:pokd:op1", 42, 1, hashA, hashB), resp.EvidenceId)
+
+	stored, found, err := k.GetEvidence(ctx, resp.EvidenceId)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, "did:pokd:op1", stored.OperatorId)
+	require.Equal(t, int64(42), stored.Height)
+
+	// Duplicate evidence rejected.
+	_, err = srv.RecordEquivocationEvidence(sdk.WrapSDKContext(ctx), &types.MsgRecordEquivocationEvidence{
+		Authority: authorityAddr(), OperatorId: "did:pokd:op1",
+		Height: 42, Round: 1, VoteAHash: hashA, VoteBHash: hashB,
+	})
+	require.Error(t, err)
+
+	// Identical vote hashes are not equivocation.
+	_, err = srv.RecordEquivocationEvidence(sdk.WrapSDKContext(ctx), &types.MsgRecordEquivocationEvidence{
+		Authority: authorityAddr(), OperatorId: "did:pokd:op1",
+		Height: 43, Round: 0, VoteAHash: hashA, VoteBHash: hashA,
+	})
+	require.Error(t, err)
+
+	// Unknown operator rejected.
+	_, err = srv.RecordEquivocationEvidence(sdk.WrapSDKContext(ctx), &types.MsgRecordEquivocationEvidence{
+		Authority: authorityAddr(), OperatorId: "did:pokd:ghost",
+		Height: 42, Round: 1, VoteAHash: hashA, VoteBHash: hashB,
+	})
+	require.Error(t, err)
+
+	// Non-authority signer rejected.
+	_, err = srv.RecordEquivocationEvidence(sdk.WrapSDKContext(ctx), &types.MsgRecordEquivocationEvidence{
+		Authority: sdk.AccAddress(bytes.Repeat([]byte{7}, 20)).String(), OperatorId: "did:pokd:op1",
+		Height: 44, Round: 0, VoteAHash: hashA, VoteBHash: hashB,
+	})
+	require.Error(t, err)
+
+	// Genesis round-trip preserves evidence.
+	exported, err := k.ExportGenesis(ctx)
+	require.NoError(t, err)
+	require.Len(t, exported.EquivocationEvidence, 1)
+	require.NoError(t, exported.Validate())
+
+	k2, ctx2 := setup(t)
+	_, err = k2.InitGenesis(ctx2, exported)
+	require.NoError(t, err)
+	again, found, err := k2.GetEvidence(ctx2, resp.EvidenceId)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, stored.EvidenceId, again.EvidenceId)
+}

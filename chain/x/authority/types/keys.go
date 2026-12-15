@@ -12,9 +12,11 @@ const (
 	EventValidatorRemoved = "validator_removed"
 	EventPowerUpdated     = "validator_power_updated"
 	EventKeyRotated       = "validator_key_rotated"
+	EventEquivocation     = "equivocation_evidence_recorded"
 	AttributeOperatorID   = "operator_id"
 	AttributePubkey       = "consensus_pubkey"
 	AttributePower        = "power"
+	AttributeEvidenceID   = "evidence_id"
 )
 
 var (
@@ -26,6 +28,8 @@ var (
 	PubkeyIndexKeyPrefix = []byte{0x02}
 	// AppliedPowerKeyPrefix stores the last validator powers sent to CometBFT.
 	AppliedPowerKeyPrefix = []byte{0x03}
+	// EquivocationKeyPrefix stores equivocation evidence records by evidence id.
+	EquivocationKeyPrefix = []byte{0x04}
 )
 
 // ValidatorKey returns the store key for an operator's validator record.
@@ -41,6 +45,11 @@ func PubkeyIndexKey(pubkey []byte) []byte {
 // AppliedPowerKey returns the store key for an applied consensus power.
 func AppliedPowerKey(pubkey []byte) []byte {
 	return append(append([]byte{}, AppliedPowerKeyPrefix...), pubkey...)
+}
+
+// EquivocationKey returns the store key for an evidence record.
+func EquivocationKey(evidenceID string) []byte {
+	return append(append([]byte{}, EquivocationKeyPrefix...), []byte(evidenceID)...)
 }
 
 // PrefixEndBytes returns the end key for iterating a prefix.

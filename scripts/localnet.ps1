@@ -362,6 +362,12 @@ function Test-AuthorityUpdates {
         } | Out-Null
         Write-Host "re-admission applied: validator count $Nodes"
 
+        # Equivocation evidence (C6): record double-sign evidence for op3.
+        Submit-AuthorityTx @("record-equivocation-evidence", "--operator-id", "did:pokd:local-op3",
+            "--height", "100", "--round", "1",
+            "--vote-a-hash", ("aa" * 32), "--vote-b-hash", ("bb" * 32)) | Out-Null
+        Write-Host "equivocation evidence recorded for did:pokd:local-op3"
+
         Write-Host "PASS: authority runtime updates (removal + admission) verified end-to-end"
     } finally {
         Stop-Network

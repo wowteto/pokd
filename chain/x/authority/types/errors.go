@@ -9,4 +9,5 @@ var (
 	ErrInvalidValidator  = errorsmod.Register(ModuleName, 4, "invalid validator")
 	ErrInvalidParams     = errorsmod.Register(ModuleName, 5, "invalid params")
 	ErrValidatorSetEmpty = errorsmod.Register(ModuleName, 6, "validator set must not be empty")
+	ErrInvalidEvidence   = errorsmod.Register(ModuleName, 7, "invalid equivocation evidence")
 )

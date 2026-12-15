@@ -33,7 +33,7 @@ done by documentation alone.
 | S3 | Threat model current | DONE | `THREAT_MODEL.md`, `NODE_CAPITAL_THREAT_MODEL.md` |
 | S4 | Secret scanning + key hygiene | DONE | no key material committed; `.gitignore` covers keys/builds |
 | S5 | Incident response runbook | DONE | `docs/operations/TESTNET_RUNBOOK.md` |
-| S6 | Bug bounty / disclosure channel | PARTIAL | policy in `SECURITY.md`; public channel pending |
+| S6 | Bug bounty / disclosure channel | DONE | GitHub Private Vulnerability Reporting enabled 2026-12-14 (verified via API); policy + response targets in `SECURITY.md` |
 
 ## 3. Consensus and operations gates
 
@@ -44,7 +44,7 @@ done by documentation alone.
 | C3 | Public testnet with monitoring/explorer | NOT STARTED | local devnet only; explorer is static devnet UI |
 | C4 | Validator admission process published | DONE | `CONSENSUS_SPEC.md` §4 (permissioned, documented) |
 | C5 | Honest decentralization statement | DONE | permissioned set, no economic security claimed |
-| C6 | Equivocation evidence handling in `x/authority` | NOT STARTED | documented future work |
+| C6 | Equivocation evidence handling in `x/authority` | DONE | `MsgRecordEquivocationEvidence`: authority-only recording of double-sign evidence (deterministic id, duplicate/identical-hash rejection), genesis-persisted, event-emitted; removal follows via existing authority remove path citing the evidence id. Unit tests + live `authority-test` step PASS (2026-12-14). Automatic slashing does not exist by design (tokenless: no economic slash; removal is governance/authority action). |
 
 ## 4. Mobile gates
 

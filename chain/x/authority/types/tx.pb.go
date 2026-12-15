@@ -428,6 +428,134 @@ func (m *MsgRotateConsensusKeyResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgRotateConsensusKeyResponse proto.InternalMessageInfo
 
+type MsgRecordEquivocationEvidence struct {
+	Authority  string `protobuf:"bytes,1,opt,name=authority,proto3" json:"authority,omitempty"`
+	OperatorId string `protobuf:"bytes,2,opt,name=operator_id,json=operatorId,proto3" json:"operator_id,omitempty"`
+	Height     int64  `protobuf:"varint,3,opt,name=height,proto3" json:"height,omitempty"`
+	Round      int64  `protobuf:"varint,4,opt,name=round,proto3" json:"round,omitempty"`
+	VoteAHash  []byte `protobuf:"bytes,5,opt,name=vote_a_hash,json=voteAHash,proto3" json:"vote_a_hash,omitempty"`
+	VoteBHash  []byte `protobuf:"bytes,6,opt,name=vote_b_hash,json=voteBHash,proto3" json:"vote_b_hash,omitempty"`
+}
+
+func (m *MsgRecordEquivocationEvidence) Reset()         { *m = MsgRecordEquivocationEvidence{} }
+func (m *MsgRecordEquivocationEvidence) String() string { return proto.CompactTextString(m) }
+func (*MsgRecordEquivocationEvidence) ProtoMessage()    {}
+func (*MsgRecordEquivocationEvidence) Descriptor() ([]byte, []int) {
+	return fileDescriptor_219b152cde67bd1a, []int{8}
+}
+func (m *MsgRecordEquivocationEvidence) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgRecordEquivocationEvidence) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgRecordEquivocationEvidence.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgRecordEquivocationEvidence) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgRecordEquivocationEvidence.Merge(m, src)
+}
+func (m *MsgRecordEquivocationEvidence) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgRecordEquivocationEvidence) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgRecordEquivocationEvidence.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgRecordEquivocationEvidence proto.InternalMessageInfo
+
+func (m *MsgRecordEquivocationEvidence) GetAuthority() string {
+	if m != nil {
+		return m.Authority
+	}
+	return ""
+}
+
+func (m *MsgRecordEquivocationEvidence) GetOperatorId() string {
+	if m != nil {
+		return m.OperatorId
+	}
+	return ""
+}
+
+func (m *MsgRecordEquivocationEvidence) GetHeight() int64 {
+	if m != nil {
+		return m.Height
+	}
+	return 0
+}
+
+func (m *MsgRecordEquivocationEvidence) GetRound() int64 {
+	if m != nil {
+		return m.Round
+	}
+	return 0
+}
+
+func (m *MsgRecordEquivocationEvidence) GetVoteAHash() []byte {
+	if m != nil {
+		return m.VoteAHash
+	}
+	return nil
+}
+
+func (m *MsgRecordEquivocationEvidence) GetVoteBHash() []byte {
+	if m != nil {
+		return m.VoteBHash
+	}
+	return nil
+}
+
+type MsgRecordEquivocationEvidenceResponse struct {
+	EvidenceId string `protobuf:"bytes,1,opt,name=evidence_id,json=evidenceId,proto3" json:"evidence_id,omitempty"`
+}
+
+func (m *MsgRecordEquivocationEvidenceResponse) Reset()         { *m = MsgRecordEquivocationEvidenceResponse{} }
+func (m *MsgRecordEquivocationEvidenceResponse) String() string { return proto.CompactTextString(m) }
+func (*MsgRecordEquivocationEvidenceResponse) ProtoMessage()    {}
+func (*MsgRecordEquivocationEvidenceResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_219b152cde67bd1a, []int{9}
+}
+func (m *MsgRecordEquivocationEvidenceResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgRecordEquivocationEvidenceResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgRecordEquivocationEvidenceResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgRecordEquivocationEvidenceResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgRecordEquivocationEvidenceResponse.Merge(m, src)
+}
+func (m *MsgRecordEquivocationEvidenceResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgRecordEquivocationEvidenceResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgRecordEquivocationEvidenceResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgRecordEquivocationEvidenceResponse proto.InternalMessageInfo
+
+func (m *MsgRecordEquivocationEvidenceResponse) GetEvidenceId() string {
+	if m != nil {
+		return m.EvidenceId
+	}
+	return ""
+}
+
 func init() {
 	proto.RegisterType((*MsgAddValidator)(nil), "pokd.authority.v1.MsgAddValidator")
 	proto.RegisterType((*MsgAddValidatorResponse)(nil), "pokd.authority.v1.MsgAddValidatorResponse")
@@ -437,44 +565,53 @@ func init() {
 	proto.RegisterType((*MsgUpdateValidatorPowerResponse)(nil), "pokd.authority.v1.MsgUpdateValidatorPowerResponse")
 	proto.RegisterType((*MsgRotateConsensusKey)(nil), "pokd.authority.v1.MsgRotateConsensusKey")
 	proto.RegisterType((*MsgRotateConsensusKeyResponse)(nil), "pokd.authority.v1.MsgRotateConsensusKeyResponse")
+	proto.RegisterType((*MsgRecordEquivocationEvidence)(nil), "pokd.authority.v1.MsgRecordEquivocationEvidence")
+	proto.RegisterType((*MsgRecordEquivocationEvidenceResponse)(nil), "pokd.authority.v1.MsgRecordEquivocationEvidenceResponse")
 }
 
 func init() { proto.RegisterFile("pokd/authority/v1/tx.proto", fileDescriptor_219b152cde67bd1a) }
 
 var fileDescriptor_219b152cde67bd1a = []byte{
-	// 512 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xac, 0x94, 0xc1, 0x6e, 0xd3, 0x30,
-	0x18, 0xc7, 0x6b, 0x42, 0x87, 0xf6, 0x51, 0x28, 0x58, 0x45, 0x0b, 0xd1, 0x48, 0x4b, 0x11, 0x52,
-	0xa9, 0x20, 0xd9, 0xc6, 0x8d, 0x1b, 0x4c, 0x42, 0x20, 0x54, 0x69, 0x8a, 0x04, 0x07, 0x0e, 0x54,
-	0x6e, 0x62, 0x25, 0x51, 0x49, 0x6c, 0xc5, 0x6e, 0xbb, 0x5e, 0x10, 0xe2, 0x09, 0x38, 0xf2, 0x18,
-	0x7b, 0x03, 0xae, 0x1c, 0x77, 0xe4, 0x38, 0xb5, 0x87, 0xbd, 0x06, 0x8a, 0xab, 0xa4, 0x5b, 0x93,
-	0x8a, 0x4a, 0xdb, 0x25, 0x92, 0xbf, 0xef, 0x6f, 0xff, 0x7f, 0xb6, 0xff, 0x31, 0x18, 0x9c, 0x0d,
-	0x3d, 0x9b, 0x8c, 0x64, 0xc0, 0x92, 0x50, 0x4e, 0xed, 0xf1, 0xbe, 0x2d, 0x8f, 0x2d, 0x9e, 0x30,
-	0xc9, 0xf0, 0xfd, 0xb4, 0x67, 0xe5, 0x3d, 0x6b, 0xbc, 0x6f, 0xec, 0xb8, 0x4c, 0x44, 0x4c, 0xd8,
-	0x91, 0xf0, 0x53, 0x69, 0x24, 0xfc, 0x85, 0xd6, 0x68, 0x16, 0xd7, 0xf1, 0x69, 0x4c, 0x45, 0x28,
-	0x16, 0x82, 0xf6, 0x19, 0x82, 0x7a, 0x4f, 0xf8, 0xaf, 0x3d, 0xef, 0x13, 0xf9, 0x1a, 0x7a, 0x44,
-	0xb2, 0x04, 0xef, 0xc2, 0x76, 0x3e, 0x43, 0x47, 0x2d, 0xd4, 0xd9, 0x76, 0x96, 0x05, 0xdc, 0x84,
-	0xdb, 0x8c, 0xd3, 0x24, 0x55, 0xf6, 0x43, 0x4f, 0xbf, 0xa1, 0xfa, 0x90, 0x95, 0xde, 0x7b, 0xf8,
-	0x19, 0xdc, 0x73, 0x59, 0x2c, 0x68, 0x2c, 0x46, 0xa2, 0xcf, 0x47, 0x83, 0x21, 0x9d, 0xea, 0x5a,
-	0x0b, 0x75, 0x6a, 0x4e, 0x3d, 0xaf, 0x1f, 0xa9, 0x32, 0x6e, 0x40, 0x95, 0xb3, 0x09, 0x4d, 0xf4,
-	0x9b, 0x2d, 0xd4, 0xd1, 0x9c, 0xc5, 0x00, 0xeb, 0x70, 0x2b, 0x62, 0x71, 0x38, 0xa4, 0x89, 0x5e,
-	0x55, 0xab, 0x67, 0x43, 0xfc, 0x04, 0xee, 0x44, 0x54, 0x12, 0x8f, 0x48, 0xd2, 0x0f, 0x88, 0x08,
-	0xf4, 0x2d, 0xd5, 0xaf, 0x65, 0xc5, 0x77, 0x44, 0x04, 0xaf, 0xee, 0xfe, 0x38, 0x3f, 0xe9, 0x2e,
-	0x81, 0xdb, 0x0f, 0x61, 0x67, 0x65, 0x87, 0x0e, 0x15, 0x3c, 0x25, 0x69, 0xbb, 0x80, 0x7b, 0xc2,
-	0x77, 0x68, 0xc4, 0xc6, 0xf4, 0xba, 0xf6, 0x5f, 0xf0, 0xdf, 0x05, 0xa3, 0x68, 0x92, 0x23, 0x7c,
-	0x53, 0x74, 0x1f, 0xb9, 0x47, 0xe4, 0xb2, 0x7b, 0xa4, 0xce, 0xe1, 0x8a, 0xf7, 0x90, 0x1f, 0xae,
-	0x76, 0xe1, 0x70, 0x0b, 0x74, 0x8f, 0xa1, 0xb9, 0xc6, 0x3f, 0x47, 0xfc, 0x85, 0xe0, 0x41, 0xba,
-	0x03, 0x26, 0x89, 0xa4, 0x87, 0xd9, 0x15, 0x7e, 0xa0, 0xd3, 0xab, 0x12, 0xee, 0x41, 0x23, 0xa6,
-	0x93, 0xfe, 0x9a, 0xb4, 0xe0, 0x98, 0x4e, 0x0e, 0x2f, 0x07, 0xa6, 0x40, 0xdf, 0x84, 0x47, 0xa5,
-	0x64, 0x19, 0xfb, 0xc1, 0x6f, 0x0d, 0xb4, 0x9e, 0xf0, 0xf1, 0x17, 0xa8, 0x5d, 0xca, 0x78, 0xdb,
-	0x2a, 0xfc, 0x45, 0xd6, 0x4a, 0x4a, 0x8c, 0xee, 0xff, 0x35, 0x99, 0x0f, 0xf6, 0xa1, 0xbe, 0x1a,
-	0xa3, 0xa7, 0xe5, 0xd3, 0x57, 0x64, 0xc6, 0x8b, 0x8d, 0x64, 0xb9, 0xd1, 0x18, 0x1a, 0xa5, 0x61,
-	0x59, 0x03, 0x5b, 0xa6, 0x35, 0x0e, 0x36, 0xd7, 0xe6, 0xbe, 0x1c, 0x70, 0x49, 0x00, 0x3a, 0x6b,
-	0xe0, 0x0b, 0x4a, 0x63, 0x6f, 0x53, 0x65, 0xe6, 0x68, 0x54, 0xbf, 0x9f, 0x9f, 0x74, 0xd1, 0x9b,
-	0xb7, 0x7f, 0x66, 0x26, 0x3a, 0x9d, 0x99, 0xe8, 0x6c, 0x66, 0xa2, 0x9f, 0x73, 0xb3, 0x72, 0x3a,
-	0x37, 0x2b, 0x7f, 0xe7, 0x66, 0xe5, 0xf3, 0x73, 0x3f, 0x94, 0xc1, 0x68, 0x60, 0xb9, 0x2c, 0xb2,
-	0xd5, 0x3b, 0xa7, 0x3e, 0x6e, 0x40, 0xc2, 0xd8, 0x3e, 0xbe, 0xf0, 0xe8, 0xc9, 0x29, 0xa7, 0x62,
-	0xb0, 0xa5, 0x1e, 0xbc, 0x97, 0xff, 0x06, 0x00, 0xd2, 0x6f, 0x1d, 0xad, 0x5b, 0x05, 0x00, 0x00,
+	// 624 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xac, 0x55, 0x41, 0x4f, 0xd4, 0x40,
+	0x14, 0x66, 0x5c, 0x16, 0xc3, 0x03, 0x45, 0x27, 0x28, 0xb5, 0xc1, 0x2e, 0xae, 0x21, 0x59, 0x89,
+	0xb6, 0x80, 0x17, 0xe3, 0x0d, 0x08, 0x06, 0x62, 0x48, 0xc8, 0x26, 0x7a, 0xf0, 0xe0, 0x66, 0xb6,
+	0x33, 0x69, 0x1b, 0x6c, 0xa7, 0x76, 0xa6, 0x85, 0xbd, 0x18, 0xe3, 0xc9, 0xa3, 0x47, 0x7f, 0x06,
+	0x3f, 0xc3, 0x78, 0xe2, 0xe8, 0xc1, 0x03, 0x81, 0x03, 0x7f, 0xc3, 0xb4, 0xbb, 0x9d, 0x85, 0x6d,
+	0x8b, 0x18, 0xbc, 0x34, 0x99, 0xf7, 0xbe, 0x99, 0xf7, 0x7d, 0xaf, 0xdf, 0x9b, 0x01, 0x3d, 0xe4,
+	0x7b, 0xd4, 0x22, 0xb1, 0x74, 0x79, 0xe4, 0xc9, 0x9e, 0x95, 0xac, 0x58, 0xf2, 0xc0, 0x0c, 0x23,
+	0x2e, 0x39, 0xbe, 0x9b, 0xe6, 0x4c, 0x95, 0x33, 0x93, 0x15, 0x7d, 0xce, 0xe6, 0xc2, 0xe7, 0xc2,
+	0xf2, 0x85, 0x93, 0x42, 0x7d, 0xe1, 0xf4, 0xb1, 0x7a, 0xa3, 0x78, 0x8e, 0xc3, 0x02, 0x26, 0x3c,
+	0xd1, 0x07, 0x34, 0x8f, 0x11, 0xcc, 0xec, 0x08, 0x67, 0x8d, 0xd2, 0xb7, 0xe4, 0x83, 0x47, 0x89,
+	0xe4, 0x11, 0x9e, 0x87, 0x49, 0xb5, 0x43, 0x43, 0x0b, 0xa8, 0x35, 0xd9, 0x1e, 0x06, 0x70, 0x03,
+	0xa6, 0x78, 0xc8, 0xa2, 0x14, 0xd9, 0xf1, 0xa8, 0x76, 0x23, 0xcb, 0x43, 0x1e, 0xda, 0xa6, 0xf8,
+	0x09, 0xdc, 0xb1, 0x79, 0x20, 0x58, 0x20, 0x62, 0xd1, 0x09, 0xe3, 0xee, 0x1e, 0xeb, 0x69, 0xb5,
+	0x05, 0xd4, 0x9a, 0x6e, 0xcf, 0xa8, 0xf8, 0x6e, 0x16, 0xc6, 0xb3, 0x50, 0x0f, 0xf9, 0x3e, 0x8b,
+	0xb4, 0xf1, 0x05, 0xd4, 0xaa, 0xb5, 0xfb, 0x0b, 0xac, 0xc1, 0x4d, 0x9f, 0x07, 0xde, 0x1e, 0x8b,
+	0xb4, 0x7a, 0x76, 0x7a, 0xbe, 0xc4, 0x8f, 0xe1, 0x96, 0xcf, 0x24, 0xa1, 0x44, 0x92, 0x8e, 0x4b,
+	0x84, 0xab, 0x4d, 0x64, 0xf9, 0xe9, 0x3c, 0xb8, 0x45, 0x84, 0xfb, 0xf2, 0xf6, 0x97, 0xb3, 0xc3,
+	0xa5, 0x21, 0xe1, 0xe6, 0x03, 0x98, 0x1b, 0x51, 0xd8, 0x66, 0x22, 0x4c, 0x99, 0x34, 0x6d, 0xc0,
+	0x3b, 0xc2, 0x69, 0x33, 0x9f, 0x27, 0xec, 0x7f, 0xe9, 0x2f, 0xd4, 0x9f, 0x07, 0xbd, 0x58, 0x44,
+	0x51, 0xf8, 0x94, 0xb1, 0x7b, 0x13, 0x52, 0x22, 0x87, 0xd9, 0xdd, 0xac, 0x0f, 0xd7, 0xfc, 0x0f,
+	0xaa, 0xb9, 0xb5, 0x73, 0xcd, 0x2d, 0xb0, 0x7b, 0x04, 0x8d, 0x8a, 0xfa, 0x8a, 0xe2, 0x77, 0x04,
+	0xf7, 0x52, 0x05, 0x5c, 0x12, 0xc9, 0x36, 0xf2, 0x5f, 0xf8, 0x9a, 0xf5, 0xae, 0xcb, 0x70, 0x19,
+	0x66, 0x03, 0xb6, 0xdf, 0xa9, 0x70, 0x0b, 0x0e, 0xd8, 0xfe, 0xc6, 0x45, 0xc3, 0x14, 0xd8, 0x37,
+	0xe0, 0x61, 0x29, 0x33, 0xc5, 0xfd, 0x37, 0xea, 0x23, 0x98, 0xcd, 0x23, 0xba, 0xf9, 0x31, 0xf6,
+	0x12, 0x6e, 0x13, 0xe9, 0xf1, 0x60, 0x33, 0xf1, 0x28, 0x0b, 0x6c, 0x76, 0x5d, 0x0d, 0xf7, 0x61,
+	0xc2, 0x65, 0x9e, 0xe3, 0xca, 0x41, 0x9b, 0x07, 0xab, 0xb4, 0xfb, 0x11, 0x8f, 0x03, 0x9a, 0x5b,
+	0x3b, 0x5b, 0x60, 0x03, 0xa6, 0x12, 0x2e, 0x59, 0x67, 0x60, 0xdf, 0x7a, 0x26, 0x74, 0x32, 0x0d,
+	0xad, 0xa5, 0xde, 0x55, 0xf9, 0xee, 0xd0, 0xde, 0x83, 0xfc, 0x7a, 0xa9, 0xb7, 0xb7, 0x60, 0xf1,
+	0x52, 0x75, 0x79, 0x1f, 0x52, 0x1d, 0x6c, 0x10, 0x4b, 0x75, 0xf4, 0x75, 0x42, 0x1e, 0xda, 0xa6,
+	0xab, 0x3f, 0xc7, 0xa1, 0xb6, 0x23, 0x1c, 0xfc, 0x1e, 0xa6, 0x2f, 0x5c, 0x06, 0x4d, 0xb3, 0x70,
+	0xdd, 0x98, 0x23, 0xe3, 0xa4, 0x2f, 0xfd, 0x1d, 0xa3, 0x88, 0x38, 0x30, 0x33, 0x3a, 0x6f, 0x8b,
+	0xe5, 0xdb, 0x47, 0x60, 0xfa, 0xb3, 0x2b, 0xc1, 0x54, 0xa1, 0x04, 0x66, 0x4b, 0xa7, 0xaa, 0x82,
+	0x6c, 0x19, 0x56, 0x5f, 0xbd, 0x3a, 0x56, 0xd5, 0x0d, 0x01, 0x97, 0x4c, 0x4a, 0xab, 0x82, 0x7c,
+	0x01, 0xa9, 0x2f, 0x5f, 0x15, 0xa9, 0x2a, 0x7e, 0x45, 0xa0, 0x5f, 0x62, 0xf0, 0xaa, 0x03, 0x2b,
+	0x77, 0xe8, 0x2f, 0xfe, 0x75, 0x47, 0x4e, 0x45, 0xaf, 0x7f, 0x3e, 0x3b, 0x5c, 0x42, 0xeb, 0xaf,
+	0x7e, 0x9c, 0x18, 0xe8, 0xe8, 0xc4, 0x40, 0xc7, 0x27, 0x06, 0xfa, 0x76, 0x6a, 0x8c, 0x1d, 0x9d,
+	0x1a, 0x63, 0xbf, 0x4e, 0x8d, 0xb1, 0x77, 0x4f, 0x1d, 0x4f, 0xba, 0x71, 0xd7, 0xb4, 0xb9, 0x6f,
+	0x65, 0x6f, 0x53, 0xf6, 0xb1, 0x5d, 0xe2, 0x05, 0xd6, 0xc1, 0xb9, 0x87, 0x4a, 0xf6, 0x42, 0x26,
+	0xba, 0x13, 0xd9, 0x23, 0xf5, 0xfc, 0xcf, 0x00, 0xa3, 0x62, 0xae, 0xd4, 0x0f, 0x07, 0x00, 0x00,
 }
 
 // Reference imports to suppress errors if they are not otherwise used.
@@ -493,6 +630,7 @@ type MsgClient interface {
 	RemoveValidator(ctx context.Context, in *MsgRemoveValidator, opts ...grpc.CallOption) (*MsgRemoveValidatorResponse, error)
 	UpdateValidatorPower(ctx context.Context, in *MsgUpdateValidatorPower, opts ...grpc.CallOption) (*MsgUpdateValidatorPowerResponse, error)
 	RotateConsensusKey(ctx context.Context, in *MsgRotateConsensusKey, opts ...grpc.CallOption) (*MsgRotateConsensusKeyResponse, error)
+	RecordEquivocationEvidence(ctx context.Context, in *MsgRecordEquivocationEvidence, opts ...grpc.CallOption) (*MsgRecordEquivocationEvidenceResponse, error)
 }
 
 type msgClient struct {
@@ -539,12 +677,22 @@ func (c *msgClient) RotateConsensusKey(ctx context.Context, in *MsgRotateConsens
 	return out, nil
 }
 
+func (c *msgClient) RecordEquivocationEvidence(ctx context.Context, in *MsgRecordEquivocationEvidence, opts ...grpc.CallOption) (*MsgRecordEquivocationEvidenceResponse, error) {
+	out := new(MsgRecordEquivocationEvidenceResponse)
+	err := c.cc.Invoke(ctx, "/pokd.authority.v1.Msg/RecordEquivocationEvidence", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // MsgServer is the server API for Msg service.
 type MsgServer interface {
 	AddValidator(context.Context, *MsgAddValidator) (*MsgAddValidatorResponse, error)
 	RemoveValidator(context.Context, *MsgRemoveValidator) (*MsgRemoveValidatorResponse, error)
 	UpdateValidatorPower(context.Context, *MsgUpdateValidatorPower) (*MsgUpdateValidatorPowerResponse, error)
 	RotateConsensusKey(context.Context, *MsgRotateConsensusKey) (*MsgRotateConsensusKeyResponse, error)
+	RecordEquivocationEvidence(context.Context, *MsgRecordEquivocationEvidence) (*MsgRecordEquivocationEvidenceResponse, error)
 }
 
 // UnimplementedMsgServer can be embedded to have forward compatible implementations.
@@ -562,6 +710,9 @@ func (*UnimplementedMsgServer) UpdateValidatorPower(ctx context.Context, req *Ms
 }
 func (*UnimplementedMsgServer) RotateConsensusKey(ctx context.Context, req *MsgRotateConsensusKey) (*MsgRotateConsensusKeyResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RotateConsensusKey not implemented")
+}
+func (*UnimplementedMsgServer) RecordEquivocationEvidence(ctx context.Context, req *MsgRecordEquivocationEvidence) (*MsgRecordEquivocationEvidenceResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RecordEquivocationEvidence not implemented")
 }
 
 func RegisterMsgServer(s grpc1.Server, srv MsgServer) {
@@ -640,6 +791,24 @@ func _Msg_RotateConsensusKey_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Msg_RecordEquivocationEvidence_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgRecordEquivocationEvidence)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).RecordEquivocationEvidence(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/pokd.authority.v1.Msg/RecordEquivocationEvidence",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).RecordEquivocationEvidence(ctx, req.(*MsgRecordEquivocationEvidence))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 var Msg_serviceDesc = _Msg_serviceDesc
 var _Msg_serviceDesc = grpc.ServiceDesc{
 	ServiceName: "pokd.authority.v1.Msg",
@@ -660,6 +829,10 @@ var _Msg_serviceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RotateConsensusKey",
 			Handler:    _Msg_RotateConsensusKey_Handler,
+		},
+		{
+			MethodName: "RecordEquivocationEvidence",
+			Handler:    _Msg_RecordEquivocationEvidence_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
@@ -944,6 +1117,97 @@ func (m *MsgRotateConsensusKeyResponse) MarshalToSizedBuffer(dAtA []byte) (int, 
 	return len(dAtA) - i, nil
 }
 
+func (m *MsgRecordEquivocationEvidence) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgRecordEquivocationEvidence) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgRecordEquivocationEvidence) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.VoteBHash) > 0 {
+		i -= len(m.VoteBHash)
+		copy(dAtA[i:], m.VoteBHash)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.VoteBHash)))
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.VoteAHash) > 0 {
+		i -= len(m.VoteAHash)
+		copy(dAtA[i:], m.VoteAHash)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.VoteAHash)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if m.Round != 0 {
+		i = encodeVarintTx(dAtA, i, uint64(m.Round))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Height != 0 {
+		i = encodeVarintTx(dAtA, i, uint64(m.Height))
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.OperatorId) > 0 {
+		i -= len(m.OperatorId)
+		copy(dAtA[i:], m.OperatorId)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.OperatorId)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Authority) > 0 {
+		i -= len(m.Authority)
+		copy(dAtA[i:], m.Authority)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Authority)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgRecordEquivocationEvidenceResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgRecordEquivocationEvidenceResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgRecordEquivocationEvidenceResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.EvidenceId) > 0 {
+		i -= len(m.EvidenceId)
+		copy(dAtA[i:], m.EvidenceId)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.EvidenceId)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func encodeVarintTx(dAtA []byte, offset int, v uint64) int {
 	offset -= sovTx(v)
 	base := offset
@@ -1078,6 +1342,50 @@ func (m *MsgRotateConsensusKeyResponse) Size() (n int) {
 	}
 	var l int
 	_ = l
+	return n
+}
+
+func (m *MsgRecordEquivocationEvidence) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Authority)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.OperatorId)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	if m.Height != 0 {
+		n += 1 + sovTx(uint64(m.Height))
+	}
+	if m.Round != 0 {
+		n += 1 + sovTx(uint64(m.Round))
+	}
+	l = len(m.VoteAHash)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.VoteBHash)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	return n
+}
+
+func (m *MsgRecordEquivocationEvidenceResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.EvidenceId)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -1892,6 +2200,308 @@ func (m *MsgRotateConsensusKeyResponse) Unmarshal(dAtA []byte) error {
 			return fmt.Errorf("proto: MsgRotateConsensusKeyResponse: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgRecordEquivocationEvidence) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgRecordEquivocationEvidence: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgRecordEquivocationEvidence: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Authority", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Authority = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OperatorId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.OperatorId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Height", wireType)
+			}
+			m.Height = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Height |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Round", wireType)
+			}
+			m.Round = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Round |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field VoteAHash", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.VoteAHash = append(m.VoteAHash[:0], dAtA[iNdEx:postIndex]...)
+			if m.VoteAHash == nil {
+				m.VoteAHash = []byte{}
+			}
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field VoteBHash", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.VoteBHash = append(m.VoteBHash[:0], dAtA[iNdEx:postIndex]...)
+			if m.VoteBHash == nil {
+				m.VoteBHash = []byte{}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgRecordEquivocationEvidenceResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgRecordEquivocationEvidenceResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgRecordEquivocationEvidenceResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EvidenceId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.EvidenceId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])

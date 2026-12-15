@@ -30,8 +30,28 @@ message Params {
   string authority = 2;
 }
 
+// EquivocationEvidenceRecord records cryptographic evidence that a validator
+// signed two conflicting votes for the same height and round (double-signing).
+// Recording evidence does not by itself remove the validator; the authority
+// (or governance) removes the operator via the normal removal path, citing
+// the evidence id. This is the C6 handling path: detect -> record -> remove.
+message EquivocationEvidenceRecord {
+  // evidence_id is the deterministic sha256 over the evidence fields.
+  string evidence_id = 1;
+  string operator_id = 2;
+  int64 height = 3;
+  int64 round = 4;
+  // vote_a_hash and vote_b_hash are sha256 hashes of the two conflicting
+  // vote sign-bytes; they must differ.
+  bytes vote_a_hash = 5;
+  bytes vote_b_hash = 6;
+  // recorded_height is the block height at which evidence was recorded.
+  int64 recorded_height = 7;
+}
+
 // GenesisState is the initial authority state.
 message GenesisState {
   repeated ValidatorRecord validators = 1;
   Params params = 2;
+  repeated EquivocationEvidenceRecord equivocation_evidence = 3;
 }
