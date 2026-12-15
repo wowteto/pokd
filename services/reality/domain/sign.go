@@ -1,4 +1,4 @@
-package reality
+package domain
 
 import (
 	"crypto/ed25519"
@@ -91,6 +91,51 @@ func VerifyOfferSignature(o *Offer) error {
 	}
 	if !ed25519.Verify(ed25519.PublicKey(pub), bz, sig) {
 		return fmt.Errorf("%w: offer signature verification failed", ErrValidation)
+	}
+	return nil
+}
+
+// Quote signing: seller signs price quotes over domain-separated JSON.
+
+const quoteDomain = "pokd/reality/quote/v1"
+
+func quoteBytes(q *Quote) ([]byte, error) {
+	bz, err := json.Marshal(map[string]any{
+		"offer_id": q.OfferID, "buyer_id": q.BuyerID, "price_minor": q.PriceMinor,
+		"currency": q.Currency, "expires_unix": q.ExpiresAt.Unix(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return append([]byte(quoteDomain+"\n"), bz...), nil
+}
+
+// SignQuote signs a quote with the seller key.
+func SignQuote(q *Quote, priv ed25519.PrivateKey) error {
+	bz, err := quoteBytes(q)
+	if err != nil {
+		return err
+	}
+	q.Signature = hex.EncodeToString(ed25519.Sign(priv, bz))
+	return nil
+}
+
+// VerifyQuoteSignature checks a quote against the seller public key.
+func VerifyQuoteSignature(q *Quote, sellerPubHex string) error {
+	pub, err := hex.DecodeString(sellerPubHex)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return fmt.Errorf("%w: seller signer key invalid", ErrValidation)
+	}
+	sig, err := hex.DecodeString(q.Signature)
+	if err != nil {
+		return fmt.Errorf("%w: quote signature invalid", ErrValidation)
+	}
+	bz, err := quoteBytes(q)
+	if err != nil {
+		return err
+	}
+	if !ed25519.Verify(ed25519.PublicKey(pub), bz, sig) {
+		return fmt.Errorf("%w: quote signature verification failed", ErrValidation)
 	}
 	return nil
 }

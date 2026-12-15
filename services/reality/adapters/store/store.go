@@ -1,68 +1,30 @@
-package reality
+package store
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"sort"
 	"sync"
-	"time"
+
+	"github.com/pokd/pokd/services/reality/domain"
 )
 
-// Record kinds for the generic repository.
-const (
-	KindObjects      = "objects"
-	KindOffers       = "offers"
-	KindQuotes       = "quotes"
-	KindDemands      = "demands"
-	KindMatches      = "matches"
-	KindRights       = "rights"
-	KindAgents       = "agents"
-	KindOrders       = "orders"
-	KindFulfillments = "fulfillments"
-	KindProofs       = "proofs"
-	KindDisputes     = "disputes"
-	KindBounties     = "bounties"
-	KindAudit        = "audit"
-	KindIndexerEvts  = "indexer_events"
-)
-
-// Store is the repository interface. The chain remains the source of
-// commitment truth; the store is a rebuildable projection.
-type Store interface {
-	Put(kind, id string, v any) error
-	Get(kind, id string, out any) (bool, error)
-	List(kind string, out any) error // out must be pointer to slice
-	Delete(kind, id string) error
-	IdempotencyGet(key string) (*IdemRecord, bool, error)
-	IdempotencyPut(rec *IdemRecord) error
-	AuditAdd(ev *AuditEvent) error
-	AuditList() ([]*AuditEvent, error)
-	Checkpoint() (*Checkpoint, error)
-	SetCheckpoint(cp *Checkpoint) error
-	Close() error
-}
-
-// NewID returns a prefixed random id.
-func NewID(prefix string) string {
-	b := make([]byte, 12)
-	_, _ = rand.Read(b)
-	return prefix + "_" + hex.EncodeToString(b)
-}
+// Store implementations (MemStore/FileStore) live here; the repository
+// interface itself is ports.Store. Record-kind constants are domain
+// vocabulary (domain.Kind*).
 
 // --- MemStore ---
 
 type MemStore struct {
 	mu   sync.Mutex
 	data map[string]map[string]json.RawMessage // kind -> id -> payload
-	idem map[string]*IdemRecord
-	cp   *Checkpoint
+	idem map[string]*domain.IdemRecord
+	cp   *domain.Checkpoint
 }
 
 func NewMemStore() *MemStore {
-	return &MemStore{data: map[string]map[string]json.RawMessage{}, idem: map[string]*IdemRecord{}}
+	return &MemStore{data: map[string]map[string]json.RawMessage{}, idem: map[string]*domain.IdemRecord{}}
 }
 
 func (s *MemStore) Put(kind, id string, v any) error {
@@ -122,36 +84,36 @@ func (s *MemStore) Delete(kind, id string) error {
 	return nil
 }
 
-func (s *MemStore) IdempotencyGet(key string) (*IdemRecord, bool, error) {
+func (s *MemStore) IdempotencyGet(key string) (*domain.IdemRecord, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.idem[key]
 	return r, ok, nil
 }
 
-func (s *MemStore) IdempotencyPut(rec *IdemRecord) error {
+func (s *MemStore) IdempotencyPut(rec *domain.IdemRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.idem[rec.Key] = rec
 	return nil
 }
 
-func (s *MemStore) AuditAdd(ev *AuditEvent) error { return s.Put(KindAudit, ev.ID, ev) }
+func (s *MemStore) AuditAdd(ev *domain.AuditEvent) error { return s.Put(domain.KindAudit, ev.ID, ev) }
 
-func (s *MemStore) AuditList() ([]*AuditEvent, error) {
-	var evs []*AuditEvent
-	if err := s.List(KindAudit, &evs); err != nil {
+func (s *MemStore) AuditList() ([]*domain.AuditEvent, error) {
+	var evs []*domain.AuditEvent
+	if err := s.List(domain.KindAudit, &evs); err != nil {
 		return nil, err
 	}
 	sort.Slice(evs, func(i, j int) bool { return evs[i].At.Before(evs[j].At) })
 	return evs, nil
 }
 
-func (s *MemStore) Checkpoint() (*Checkpoint, error) {
+func (s *MemStore) Checkpoint() (*domain.Checkpoint, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.cp == nil {
-		return &Checkpoint{Blocks: map[int64]string{}}, nil
+		return &domain.Checkpoint{Blocks: map[int64]string{}}, nil
 	}
 	cp := *s.cp
 	cp.Blocks = map[int64]string{}
@@ -161,7 +123,7 @@ func (s *MemStore) Checkpoint() (*Checkpoint, error) {
 	return &cp, nil
 }
 
-func (s *MemStore) SetCheckpoint(cp *Checkpoint) error {
+func (s *MemStore) SetCheckpoint(cp *domain.Checkpoint) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cp = cp
@@ -174,8 +136,8 @@ func (s *MemStore) Close() error { return nil }
 
 type fileSnapshot struct {
 	Data map[string]map[string]json.RawMessage `json:"data"`
-	Idem map[string]*IdemRecord                `json:"idem"`
-	CP   *Checkpoint                           `json:"checkpoint,omitempty"`
+	Idem map[string]*domain.IdemRecord         `json:"idem"`
+	CP   *domain.Checkpoint                    `json:"checkpoint,omitempty"`
 }
 
 type FileStore struct {
@@ -236,26 +198,23 @@ func (s *FileStore) Delete(kind, id string) error {
 	return s.persist()
 }
 
-func (s *FileStore) IdempotencyPut(rec *IdemRecord) error {
+func (s *FileStore) IdempotencyPut(rec *domain.IdemRecord) error {
 	if err := s.MemStore.IdempotencyPut(rec); err != nil {
 		return err
 	}
 	return s.persist()
 }
 
-func (s *FileStore) AuditAdd(ev *AuditEvent) error {
+func (s *FileStore) AuditAdd(ev *domain.AuditEvent) error {
 	if err := s.MemStore.AuditAdd(ev); err != nil {
 		return err
 	}
 	return s.persist()
 }
 
-func (s *FileStore) SetCheckpoint(cp *Checkpoint) error {
+func (s *FileStore) SetCheckpoint(cp *domain.Checkpoint) error {
 	if err := s.MemStore.SetCheckpoint(cp); err != nil {
 		return err
 	}
 	return s.persist()
 }
-
-// NowUTC is a small helper for timestamps.
-func NowUTC() time.Time { return time.Now().UTC() }

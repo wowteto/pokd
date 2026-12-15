@@ -1,4 +1,9 @@
-package reality
+// Package api is the REST transport for the Reality ecosystem. It is thin by
+// design: authentication, rate limiting, idempotency, JSON decoding and
+// status-code mapping only. All use cases live in app.Service, all ecosystem
+// capabilities sit behind ports interfaces — swapping any adapter (store,
+// chain, payment, bus) never touches this package.
+package api
 
 import (
 	"bytes"
@@ -13,21 +18,21 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pokd/pokd/services/reality/app"
+	"github.com/pokd/pokd/services/reality/domain"
+	"github.com/pokd/pokd/services/reality/ports"
 )
 
-// ServerConfig configures the Reality service.
-type ServerConfig struct {
-	Token   string // optional shared API token (X-POKD-Token), gateway pattern
-	Profile string // informational; defaults to Profile D notice
+// Config configures the HTTP transport.
+type Config struct {
+	Token string // optional shared API token (X-POKD-Token), gateway pattern
 }
 
-// Server is the Reality MVP HTTP service.
+// Server is the REST transport over app.Service.
 type Server struct {
-	Store    Store
-	Chain    ChainAdapter // may be nil (off-chain mode)
-	Payments PaymentAdapter
-	Config   ServerConfig
-	Now      func() time.Time
+	App    *app.Service
+	Config Config
 
 	rateMu sync.Mutex
 	rate   map[string]*rateWindow
@@ -38,27 +43,19 @@ type rateWindow struct {
 	count int
 }
 
-func NewServer(store Store, payments PaymentAdapter) *Server {
-	if payments == nil {
-		payments = NewManualAdapter(map[string]string{})
-	}
-	return &Server{Store: store, Payments: payments, Now: time.Now, rate: map[string]*rateWindow{}}
+func NewServer(appSvc *app.Service) *Server {
+	return &Server{App: appSvc, rate: map[string]*rateWindow{}}
 }
 
-func (s *Server) now() time.Time {
-	if s.Now != nil {
-		return s.Now().UTC()
-	}
-	return time.Now().UTC()
-}
-
-// Handler returns the routed HTTP handler (stdlib mux, Go patterns).
+// Handler returns the routed HTTP handler.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /", s.handleMarketplacePage)
 	mux.HandleFunc("GET /api/v1/marketplace", s.handleMarketplaceJSON)
 	mux.HandleFunc("GET /api/v1/chain/status", s.handleChainStatus)
+	mux.HandleFunc("GET /api/v1/events", s.handleEvents)
+	mux.HandleFunc("GET /api/v1/audit", s.handleAudit)
 
 	mux.HandleFunc("POST /api/v1/objects", s.mutate(s.createObject))
 	mux.HandleFunc("GET /api/v1/objects", s.listObjects)
@@ -122,8 +119,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/bounties/{id}/accept", s.mutate(s.acceptBounty))
 	mux.HandleFunc("POST /api/v1/bounties/{id}/reject", s.mutate(s.rejectBounty))
 
-	mux.HandleFunc("GET /api/v1/audit", s.listAudit)
-
 	return s.withAuthRateLimit(mux)
 }
 
@@ -149,11 +144,10 @@ func (s *Server) rateAllow(r *http.Request) bool {
 	if s.rate == nil {
 		s.rate = map[string]*rateWindow{}
 	}
-	key := r.RemoteAddr
-	now := s.now()
-	win, ok := s.rate[key]
+	now := time.Now().UTC()
+	win, ok := s.rate[r.RemoteAddr]
 	if !ok || now.Sub(win.start) > time.Minute {
-		s.rate[key] = &rateWindow{start: now, count: 1}
+		s.rate[r.RemoteAddr] = &rateWindow{start: now, count: 1}
 		return true
 	}
 	win.count++
@@ -179,8 +173,8 @@ func (c *captureWriter) Write(b []byte) (int, error) {
 	return c.ResponseWriter.Write(b)
 }
 
-// mutate wraps a POST handler with body limits, forbidden-key rejection and
-// Idempotency-Key handling.
+// mutate wraps POSTs with body limits, forbidden-key rejection (privacy by
+// schema) and Idempotency-Key handling via the store port.
 func (s *Server) mutate(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
@@ -194,7 +188,7 @@ func (s *Server) mutate(next http.HandlerFunc) http.HandlerFunc {
 				writeError(w, http.StatusBadRequest, "invalid JSON")
 				return
 			}
-			if key, bad := ContainsForbiddenKey(generic); bad {
+			if key, bad := domain.ContainsForbiddenKey(generic); bad {
 				writeError(w, http.StatusBadRequest, fmt.Sprintf("forbidden field %q: personal data and secrets are never accepted", key))
 				return
 			}
@@ -203,9 +197,9 @@ func (s *Server) mutate(next http.HandlerFunc) http.HandlerFunc {
 		reqHash := hex.EncodeToString(hash[:])
 		idemKey := r.Header.Get("Idempotency-Key")
 		if idemKey != "" {
-			if rec, ok, _ := s.Store.IdempotencyGet(idemKey); ok {
+			if rec, ok, _ := s.App.Store.IdempotencyGet(idemKey); ok {
 				if rec.RequestHash != reqHash {
-					writeError(w, http.StatusConflict, ErrIdempotencyDiff.Error())
+					writeError(w, http.StatusConflict, domain.ErrIdempotencyDiff.Error())
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
@@ -223,7 +217,7 @@ func (s *Server) mutate(next http.HandlerFunc) http.HandlerFunc {
 			if status == 0 {
 				status = http.StatusOK
 			}
-			_ = s.Store.IdempotencyPut(&IdemRecord{Key: idemKey, RequestHash: reqHash, Status: status, Body: cw.body.String()})
+			_ = s.App.Store.IdempotencyPut(&domain.IdemRecord{Key: idemKey, RequestHash: reqHash, Status: status, Body: cw.body.String()})
 		}
 	}
 }
@@ -238,25 +232,16 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]any{"error": map[string]any{"code": status, "message": msg}})
 }
 
-func mapErr(w http.ResponseWriter, err error) {
-	switch {
-	case err == nil:
-		return
-	default:
-		_ = err
-	}
-}
-
 func fail(w http.ResponseWriter, err error) {
 	status := http.StatusBadRequest
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, domain.ErrNotFound):
 		status = http.StatusNotFound
-	case errors.Is(err, ErrForbidden):
+	case errors.Is(err, domain.ErrForbidden):
 		status = http.StatusForbidden
-	case errors.Is(err, ErrUnauthorized):
+	case errors.Is(err, domain.ErrUnauthorized):
 		status = http.StatusUnauthorized
-	case errors.Is(err, ErrDuplicate) || errors.Is(err, ErrConflict) || errors.Is(err, ErrIdempotencyDiff):
+	case errors.Is(err, domain.ErrDuplicate) || errors.Is(err, domain.ErrConflict) || errors.Is(err, domain.ErrIdempotencyDiff):
 		status = http.StatusConflict
 	}
 	writeError(w, status, err.Error())
@@ -264,14 +249,7 @@ func fail(w http.ResponseWriter, err error) {
 
 func actorID(r *http.Request) string { return r.Header.Get("X-POKD-DID") }
 
-func (s *Server) audit(actor, action, target, idemKey, detail string) {
-	_ = s.Store.AuditAdd(&AuditEvent{
-		ID: NewID("aud"), Actor: actor, Action: action, Target: target,
-		IdempotencyKey: idemKey, Detail: detail, At: s.now(),
-	})
-}
-
-func decodeBody(r *http.Request, out any) error {
+func decodeJSON(r *http.Request, out any) error {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		return err
@@ -282,30 +260,27 @@ func decodeBody(r *http.Request, out any) error {
 	return json.Unmarshal(body, out)
 }
 
-// NOTE: mutate() restores r.Body before handlers run; decodeBody reads it fresh.
-func decodeJSON(r *http.Request, out any) error { return decodeBody(r, out) }
-
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "pokd-reality", "profile_d": true})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "pokd-reality", "profile_d": true, "architecture": "decoupled: domain/ports/app/adapters/api"})
 }
 
 func (s *Server) handleChainStatus(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{
 		"profile":   "D",
 		"note":      "POKD has no EVM (Phase Zero). EVM adapter methods return ErrEVMNotSupported.",
-		"finality":  FinalityOffChain,
+		"finality":  domain.FinalityOffChain,
 		"connected": false,
 	}
-	if s.Chain != nil {
-		chainID, err := s.Chain.ChainID(r.Context())
+	if s.App.Chain != nil {
+		chainID, err := s.App.Chain.ChainID(r.Context())
 		if err == nil {
 			out["connected"] = true
 			out["chain_id"] = chainID
-			if h, hash, err := s.Chain.LatestBlock(r.Context()); err == nil {
+			if h, hash, err := s.App.Chain.LatestBlock(r.Context()); err == nil {
 				out["height"] = h
 				out["latest_block_hash"] = hash
 			}
-			if fin, err := s.Chain.FinalityStatus(r.Context()); err == nil {
+			if fin, err := s.App.Chain.FinalityStatus(r.Context()); err == nil {
 				out["finality_status"] = fin
 			}
 		} else {
@@ -315,15 +290,29 @@ func (s *Server) handleChainStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) marketplaceData() (objects []*RealityObject, offers []*Offer, orders []*Order) {
-	_ = s.Store.List(KindObjects, &objects)
-	_ = s.Store.List(KindOffers, &offers)
-	_ = s.Store.List(KindOrders, &orders)
-	return
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	lister, ok := s.App.Bus.(ports.EventLister)
+	if !ok || lister == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"events": []domain.Event{}, "count": 0, "note": "event bus does not expose listing"})
+		return
+	}
+	evts := lister.List()
+	writeJSON(w, http.StatusOK, map[string]any{"events": evts, "count": len(evts)})
+}
+
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
+	evs, err := s.App.AuditList(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"audit_events": evs})
 }
 
 func (s *Server) handleMarketplaceJSON(w http.ResponseWriter, r *http.Request) {
-	objects, offers, orders := s.marketplaceData()
+	objects, _ := s.App.ListObjects(r.Context(), app.ObjectFilter{})
+	offers, _ := s.App.ListOffers(r.Context(), "", "")
+	orders, _ := s.App.ListOrders(r.Context(), app.OrderFilter{})
 	active := 0
 	for _, o := range offers {
 		if o.Status == "ACTIVE" {
@@ -341,8 +330,9 @@ func (s *Server) handleMarketplaceJSON(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMarketplacePage(w http.ResponseWriter, r *http.Request) {
-	objects, offers, _ := s.marketplaceData()
-	byID := map[string]*RealityObject{}
+	objects, _ := s.App.ListObjects(r.Context(), app.ObjectFilter{})
+	offers, _ := s.App.ListOffers(r.Context(), "ACTIVE", "")
+	byID := map[string]*domain.RealityObject{}
 	for _, o := range objects {
 		byID[o.ID] = o
 	}
@@ -354,9 +344,6 @@ func (s *Server) handleMarketplacePage(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("<p class=\"mut\">Asking prices are seller-set and are not market value. Records without anchor references are off-chain / non-final. POKD has no EVM (Profile D); payments are evidence-bound, never custodied here.</p>")
 	b.WriteString("<table><tr><th>Object</th><th>Category</th><th>Seller</th><th>Asking price</th><th>Billing unit</th><th>Rights</th><th>Status</th></tr>")
 	for _, o := range offers {
-		if o.Status != "ACTIVE" {
-			continue
-		}
 		obj := byID[o.ObjectID]
 		title, cat := o.ObjectID, ""
 		if obj != nil {
@@ -373,13 +360,4 @@ func (s *Server) handleMarketplacePage(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("</table></body></html>")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(b.String()))
-}
-
-func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
-	evs, err := s.Store.AuditList()
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"audit_events": evs})
 }

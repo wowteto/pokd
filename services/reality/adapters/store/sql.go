@@ -1,4 +1,4 @@
-package reality
+package store
 
 import (
 	"database/sql"
@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/pokd/pokd/services/reality/domain"
 )
 
 // SQLStore is a portable database/sql repository (records table + JSON
@@ -118,7 +120,7 @@ func (s *SQLStore) Delete(kind, id string) error {
 	return err
 }
 
-func (s *SQLStore) IdempotencyGet(key string) (*IdemRecord, bool, error) {
+func (s *SQLStore) IdempotencyGet(key string) (*domain.IdemRecord, bool, error) {
 	var rh, body string
 	var status int
 	err := s.db.QueryRow(s.q(`SELECT request_hash,status,body FROM reality_idempotency WHERE k=?`), key).Scan(&rh, &status, &body)
@@ -128,10 +130,10 @@ func (s *SQLStore) IdempotencyGet(key string) (*IdemRecord, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	return &IdemRecord{Key: key, RequestHash: rh, Status: status, Body: body}, true, nil
+	return &domain.IdemRecord{Key: key, RequestHash: rh, Status: status, Body: body}, true, nil
 }
 
-func (s *SQLStore) IdempotencyPut(rec *IdemRecord) error {
+func (s *SQLStore) IdempotencyPut(rec *domain.IdemRecord) error {
 	if s.postgres {
 		return s.upsert(`INSERT INTO reality_idempotency(k,request_hash,status,body) VALUES(?,?,?,?)
 			ON CONFLICT(k) DO UPDATE SET request_hash=EXCLUDED.request_hash,status=EXCLUDED.status,body=EXCLUDED.body`,
@@ -141,7 +143,7 @@ func (s *SQLStore) IdempotencyPut(rec *IdemRecord) error {
 		rec.Key, rec.RequestHash, rec.Status, rec.Body)
 }
 
-func (s *SQLStore) AuditAdd(ev *AuditEvent) error {
+func (s *SQLStore) AuditAdd(ev *domain.AuditEvent) error {
 	bz, err := json.Marshal(ev)
 	if err != nil {
 		return err
@@ -153,19 +155,19 @@ func (s *SQLStore) AuditAdd(ev *AuditEvent) error {
 	return s.upsert(`INSERT OR REPLACE INTO reality_audit(id,payload) VALUES(?,?)`, ev.ID, string(bz))
 }
 
-func (s *SQLStore) AuditList() ([]*AuditEvent, error) {
+func (s *SQLStore) AuditList() ([]*domain.AuditEvent, error) {
 	rows, err := s.db.Query(`SELECT payload FROM reality_audit ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var evs []*AuditEvent
+	var evs []*domain.AuditEvent
 	for rows.Next() {
 		var p string
 		if err := rows.Scan(&p); err != nil {
 			return nil, err
 		}
-		var ev AuditEvent
+		var ev domain.AuditEvent
 		if err := json.Unmarshal([]byte(p), &ev); err != nil {
 			return nil, err
 		}
@@ -174,16 +176,16 @@ func (s *SQLStore) AuditList() ([]*AuditEvent, error) {
 	return evs, rows.Err()
 }
 
-func (s *SQLStore) Checkpoint() (*Checkpoint, error) {
+func (s *SQLStore) Checkpoint() (*domain.Checkpoint, error) {
 	var payload string
 	err := s.db.QueryRow(`SELECT payload FROM reality_checkpoints WHERE id=1`).Scan(&payload)
 	if err == sql.ErrNoRows {
-		return &Checkpoint{Blocks: map[int64]string{}}, nil
+		return &domain.Checkpoint{Blocks: map[int64]string{}}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var cp Checkpoint
+	var cp domain.Checkpoint
 	if err := json.Unmarshal([]byte(payload), &cp); err != nil {
 		return nil, err
 	}
@@ -193,7 +195,7 @@ func (s *SQLStore) Checkpoint() (*Checkpoint, error) {
 	return &cp, nil
 }
 
-func (s *SQLStore) SetCheckpoint(cp *Checkpoint) error {
+func (s *SQLStore) SetCheckpoint(cp *domain.Checkpoint) error {
 	bz, err := json.Marshal(cp)
 	if err != nil {
 		return fmt.Errorf("checkpoint marshal: %w", err)

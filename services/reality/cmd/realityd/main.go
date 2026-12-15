@@ -1,10 +1,15 @@
-// realityd runs the POKD Reality MVP service (AI Network v4 Phase 2).
+// realityd is the composition root of the decoupled Reality ecosystem.
 //
-// Default isolated dev port is 127.0.0.1:8090 — deliberately NOT the original
-// testnet gateway port (8080) or node RPC (26657).
+// It selects concrete adapters behind ports interfaces and injects them into
+// app.Service — the only place adapters are named. Ecosystem entrypoints
+// (REST here, future MCP/workers) reuse the same app.Service core.
+//
+// Default isolated dev port: 127.0.0.1:8090 — deliberately NOT the original
+// testnet gateway (8080) or node RPC (26657).
 package main
 
 import (
+	"database/sql"
 	"flag"
 	"log"
 	"net/http"
@@ -12,14 +17,20 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/lib/pq" // PostgreSQL driver (registered for -store postgres)
+	_ "github.com/lib/pq" // PostgreSQL driver
 
-	"github.com/pokd/pokd/services/reality"
+	"github.com/pokd/pokd/services/reality/adapters/chain"
+	"github.com/pokd/pokd/services/reality/adapters/events"
+	"github.com/pokd/pokd/services/reality/adapters/payment"
+	"github.com/pokd/pokd/services/reality/adapters/store"
+	"github.com/pokd/pokd/services/reality/api"
+	"github.com/pokd/pokd/services/reality/app"
+	"github.com/pokd/pokd/services/reality/ports"
 )
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8090", "listen address")
-	storeKind := flag.String("store", "file", "store: mem|file|postgres")
+	storeKind := flag.String("store", "file", "store adapter: mem|file|postgres")
 	storeFile := flag.String("file", "reality-store.json", "file store path (store=file)")
 	dbConn := flag.String("db", "", "postgres connection string (store=postgres)")
 	rpcURL := flag.String("rpc", "", "CometBFT RPC URL, e.g. http://127.0.0.1:26657 (empty = off-chain mode)")
@@ -28,35 +39,36 @@ func main() {
 	secretsFlag := flag.String("provider-secrets", "", "comma list provider=secret for webhook HMAC")
 	flag.Parse()
 
-	var store reality.Store
-	var err error
+	// --- store adapter ---
+	var st ports.Store
 	switch *storeKind {
 	case "mem":
-		store = reality.NewMemStore()
+		st = store.NewMemStore()
 	case "file":
-		fs, ferr := reality.NewFileStore(*storeFile)
-		if ferr != nil {
-			log.Fatalf("file store: %v", ferr)
+		fs, err := store.NewFileStore(*storeFile)
+		if err != nil {
+			log.Fatalf("file store: %v", err)
 		}
-		store = fs
+		st = fs
 	case "postgres":
 		if *dbConn == "" {
 			log.Fatal("-db connection string required for postgres store")
 		}
-		db, derr := sqlOpen(*dbConn)
-		if derr != nil {
-			log.Fatalf("postgres: %v", derr)
+		db, err := sql.Open("postgres", *dbConn)
+		if err != nil {
+			log.Fatalf("postgres: %v", err)
 		}
-		ss, serr := reality.NewSQLStore(db, "postgres")
-		if serr != nil {
-			log.Fatalf("sql store: %v", serr)
+		db.SetMaxOpenConns(10)
+		ss, err := store.NewSQLStore(db, "postgres")
+		if err != nil {
+			log.Fatalf("sql store: %v", err)
 		}
-		store = ss
+		st = ss
 	default:
 		log.Fatalf("unknown -store %q", *storeKind)
 	}
-	_ = err
 
+	// --- payment adapter ---
 	secrets := map[string]string{}
 	for _, kv := range strings.Split(*secretsFlag, ",") {
 		kv = strings.TrimSpace(kv)
@@ -68,19 +80,28 @@ func main() {
 			secrets[strings.TrimSpace(k)] = v
 		}
 	}
-	payments := reality.NewManualAdapter(secrets)
+	payments := payment.NewManualAdapter(secrets)
 	if os.Getenv("REALITY_ALLOW_INSECURE_DEV") == "1" {
 		payments.AllowInsecureDev = true
 		log.Println("WARNING: REALITY_ALLOW_INSECURE_DEV=1 (webhooks accept unsigned provider — local dev only)")
 	}
 
-	srv := reality.NewServer(store, payments)
-	srv.Config.Token = *token
+	// --- application service (domain logic over ports only) ---
+	svc := app.NewService(st, payments, events.NewMemoryBus())
+
+	// --- chain adapter (optional ecosystem dependency) ---
+	chainName := "off-chain (none)"
 	if *rpcURL != "" {
-		srv.Chain = &reality.CosmosAdapter{RPCURL: *rpcURL}
+		svc.Chain = &chain.CosmosAdapter{RPCURL: *rpcURL}
+		chainName = "cosmos-rpc " + *rpcURL
 	} else if *fakeChain {
-		srv.Chain = reality.NewFakeAdapter("pokd-reality-dev")
+		svc.Chain = chain.NewFakeAdapter("pokd-reality-dev")
+		chainName = "fake (dev only)"
 	}
+
+	// --- transport ---
+	srv := api.NewServer(svc)
+	srv.Config.Token = *token
 
 	httpSrv := &http.Server{
 		Addr:              *listen,
@@ -90,6 +111,7 @@ func main() {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	log.Printf("pokd-reality listening on %s (store=%s, profile D: no EVM)", *listen, *storeKind)
+	log.Printf("pokd-reality listening on %s | store=%s chain=%s payment=manual-hmac bus=memory profile=D(no EVM)",
+		*listen, *storeKind, chainName)
 	log.Fatal(httpSrv.ListenAndServe())
 }

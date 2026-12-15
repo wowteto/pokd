@@ -1,9 +1,8 @@
-// Package reality implements the POKD AI Network v4 Phase 2 MVP service:
-// Reality Object registry, offers/pricing, basic PER rights, agent
-// discovery and spending policy, one payment adapter, proof of fulfillment,
-// and a minimal marketplace. It integrates with the existing POKD Cosmos
-// chain through a chain adapter (Profile D: no EVM — see chain.go).
-package reality
+// Package domain holds the pure vocabulary of the Reality ecosystem:
+// record types, lifecycle/state constants, validation and signing rules.
+// It imports nothing from ports/app/adapters/api (dependency rule:
+// domain depends on nothing in this module).
+package domain
 
 import (
 	"errors"
@@ -12,7 +11,25 @@ import (
 	"time"
 )
 
-// Common errors surfaced to API callers.
+// Record kinds for the generic repository (storage vocabulary, ecosystem-wide).
+const (
+	KindObjects      = "objects"
+	KindOffers       = "offers"
+	KindQuotes       = "quotes"
+	KindDemands      = "demands"
+	KindMatches      = "matches"
+	KindRights       = "rights"
+	KindAgents       = "agents"
+	KindOrders       = "orders"
+	KindFulfillments = "fulfillments"
+	KindProofs       = "proofs"
+	KindDisputes     = "disputes"
+	KindBounties     = "bounties"
+	KindAudit        = "audit"
+	KindIndexerEvts  = "indexer_events"
+)
+
+// Common errors surfaced to callers (transport maps these to status codes).
 var (
 	ErrNotFound        = errors.New("not found")
 	ErrValidation      = errors.New("validation failed")

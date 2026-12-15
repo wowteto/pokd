@@ -1,4 +1,4 @@
-package reality
+package payment
 
 import (
 	"context"
@@ -8,41 +8,13 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/pokd/pokd/services/reality/domain"
+
 	adapters "github.com/pokd/pokd/services/settlement-adapters"
 )
 
-// PaymentRequest is created for an order before payment is submitted.
-type PaymentRequest struct {
-	OrderID     string `json:"order_id"`
-	ProviderID  string `json:"provider_id"`
-	ProviderRef string `json:"provider_reference"`
-	AmountMinor int64  `json:"amount_minor"`
-	Currency    string `json:"currency"`
-	BillingUnit string `json:"billing_unit"`
-	// Instructions are operator-defined text for manual rails; empty otherwise.
-	Instructions string `json:"instructions,omitempty"`
-}
-
-// PaymentConfirmation is verified provider evidence for an order.
-type PaymentConfirmation struct {
-	OrderID        string `json:"order_id"`
-	ProviderID     string `json:"provider_id"`
-	ProviderRef    string `json:"provider_reference"`
-	Status         string `json:"status"` // succeeded|failed
-	AmountMinor    int64  `json:"amount_minor"`
-	Currency       string `json:"currency"`
-	ConfirmationID string `json:"confirmation_id,omitempty"`
-}
-
-// PaymentAdapter is the §8.1 interface (x402-shaped; no x402 compliance claimed).
-type PaymentAdapter interface {
-	CreatePaymentRequest(ctx context.Context, o *Order) (*PaymentRequest, error)
-	VerifyPayment(ctx context.Context, c *PaymentConfirmation) error
-	GetPaymentStatus(ctx context.Context, orderID string) (string, error)
-	ReconcilePayment(ctx context.Context, orderID string) (string, error)
-	ProcessRefund(ctx context.Context, orderID, refundRef string) error
-	VerifyReceipt(ctx context.Context, orderID string) (*Order, error)
-}
+// ManualAdapter implements ports.PaymentAdapter (interface in ports/;
+// PaymentRequest/PaymentConfirmation types in domain/).
 
 // ManualAdapter verifies HMAC-signed provider webhooks using the same scheme
 // as services/settlement-adapters. Secrets are per-provider; an empty secret
@@ -75,9 +47,9 @@ func (m *ManualAdapter) secret(providerID string) (string, bool) {
 	return "", false
 }
 
-func (m *ManualAdapter) CreatePaymentRequest(ctx context.Context, o *Order) (*PaymentRequest, error) {
+func (m *ManualAdapter) CreatePaymentRequest(ctx context.Context, o *domain.Order) (*domain.PaymentRequest, error) {
 	providerID := "manual"
-	return &PaymentRequest{
+	return &domain.PaymentRequest{
 		OrderID: o.ID, ProviderID: providerID,
 		ProviderRef: "pay_" + o.ID,
 		AmountMinor: o.AskingPriceMinor, Currency: o.Currency,
@@ -90,25 +62,25 @@ func (m *ManualAdapter) CreatePaymentRequest(ctx context.Context, o *Order) (*Pa
 func (m *ManualAdapter) VerifyWebhookSignature(providerID string, body []byte, signatureHex string) error {
 	secret, ok := m.secret(providerID)
 	if !ok {
-		return fmt.Errorf("%w: provider %s not configured", ErrUnauthorized, providerID)
+		return fmt.Errorf("%w: provider %s not configured", domain.ErrUnauthorized, providerID)
 	}
 	expected := adapters.ComputeWebhookSignature(body, secret)
 	sig, err := hex.DecodeString(strings.TrimSpace(signatureHex))
 	if err != nil {
-		return fmt.Errorf("%w: bad signature encoding", ErrUnauthorized)
+		return fmt.Errorf("%w: bad signature encoding", domain.ErrUnauthorized)
 	}
 	if !hmac.Equal(expected, sig) {
-		return fmt.Errorf("%w: webhook signature mismatch", ErrUnauthorized)
+		return fmt.Errorf("%w: webhook signature mismatch", domain.ErrUnauthorized)
 	}
 	return nil
 }
 
-func (m *ManualAdapter) VerifyPayment(ctx context.Context, c *PaymentConfirmation) error {
+func (m *ManualAdapter) VerifyPayment(ctx context.Context, c *domain.PaymentConfirmation) error {
 	if c.Status != "succeeded" {
-		return fmt.Errorf("%w: provider status %q is not succeeded", ErrValidation, c.Status)
+		return fmt.Errorf("%w: provider status %q is not succeeded", domain.ErrValidation, c.Status)
 	}
 	if c.ProviderRef == "" {
-		return fmt.Errorf("%w: provider_reference required", ErrValidation)
+		return fmt.Errorf("%w: provider_reference required", domain.ErrValidation)
 	}
 	if m.seenRefs == nil {
 		m.seenRefs = map[string]bool{}
@@ -117,14 +89,14 @@ func (m *ManualAdapter) VerifyPayment(ctx context.Context, c *PaymentConfirmatio
 		m.seenConfirms = map[string]bool{}
 	}
 	if m.seenRefs[c.ProviderRef] {
-		return fmt.Errorf("%w: provider_reference already consumed", ErrDuplicate)
+		return fmt.Errorf("%w: provider_reference already consumed", domain.ErrDuplicate)
 	}
 	confKey := c.ProviderID + ":" + c.ProviderRef
 	if c.ConfirmationID != "" {
 		confKey = c.ProviderID + ":" + c.ConfirmationID
 	}
 	if m.seenConfirms[confKey] {
-		return fmt.Errorf("%w: confirmation already consumed", ErrDuplicate)
+		return fmt.Errorf("%w: confirmation already consumed", domain.ErrDuplicate)
 	}
 	m.seenRefs[c.ProviderRef] = true
 	m.seenConfirms[confKey] = true
@@ -148,7 +120,7 @@ func (m *ManualAdapter) ReconcilePayment(ctx context.Context, orderID string) (s
 
 func (m *ManualAdapter) ProcessRefund(ctx context.Context, orderID, refundRef string) error {
 	if refundRef == "" {
-		return fmt.Errorf("%w: refund reference required", ErrValidation)
+		return fmt.Errorf("%w: refund reference required", domain.ErrValidation)
 	}
 	if m.statusByOrder == nil {
 		m.statusByOrder = map[string]string{}
@@ -157,6 +129,6 @@ func (m *ManualAdapter) ProcessRefund(ctx context.Context, orderID, refundRef st
 	return nil
 }
 
-func (m *ManualAdapter) VerifyReceipt(ctx context.Context, orderID string) (*Order, error) {
+func (m *ManualAdapter) VerifyReceipt(ctx context.Context, orderID string) (*domain.Order, error) {
 	return nil, errors.New("receipt resolution is performed by the Reality service store")
 }

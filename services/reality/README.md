@@ -8,6 +8,36 @@ adapter, proof of fulfillment, minimal marketplace. OpenSpec change:
 `openspec/handoff/` (**Profile D: POKD has no EVM** — `getCode`/`call`/
 `estimateGas` return `ErrEVMNotSupported`; no contracts are deployed).
 
+## Ecosystem architecture (decoupled)
+
+This service is one deployable of a larger ecosystem (chain, wallets, MCP
+gateway, indexer, graph, mobile, analytics). Internally it follows strict
+dependency rules so modules can be replaced, tested, and deployed
+independently:
+
+```
+domain/    pure types, validation, signing, event vocabulary.
+           imports: standard library only.
+ports/     interfaces: Store, ChainAdapter, PaymentAdapter, EventBus.
+           imports: domain only.
+app/       application services (all use cases) + indexer.
+           imports: domain + ports only. Publishes domain events.
+adapters/  concrete ecosystem implementations, swappable by config:
+  store/   mem | file (JSON snapshot) | postgres (database/sql records)
+  chain/   Cosmos RPC | Fake (dev)      payment/  manual HMAC webhook
+  events/  in-memory bus (record + fan-out to subscribers)
+api/       thin REST transport (auth, rate limit, idempotency, JSON).
+cmd/       composition root: the ONLY place adapters are selected/wired.
+```
+
+Dependency direction is one-way (`domain → ports → app → api/cmd`);
+adapters depend on `domain` (signatures come from `ports`). Verified by
+import inspection in the Phase 2 decoupling pass. New ecosystem members
+(MCP server, graph projection, notifications, Python SDK) should consume
+`app.Service` or subscribe to the event bus (`GET /api/v1/events` exposes
+the in-memory bus for dev inspection) — never reach into stores or call
+producers directly. Publishers never call consumers.
+
 ## Isolation
 
 Default listen `127.0.0.1:8090` — deliberately separate from the original
