@@ -104,3 +104,28 @@ func TestWebhookVerification(t *testing.T) {
 		t.Fatal("expected wrong-secret rejection")
 	}
 }
+
+// Audit R3-03: exact EVM verification binds the payer address.
+func TestEVMExactPayerBinding(t *testing.T) {
+	srv := evmMockServer(t, "0xde0b6b3a7640000", "0x1") // 1e18 wei, from 0x1111..., to 0x2222...
+	defer srv.Close()
+	v := adapter.NewEVMVerifier(srv.URL)
+	one := new(big.Int).Exp(big.NewInt(10), big.NewInt(18), nil)
+
+	if _, err := v.VerifyPaymentExact(context.Background(), "0xabc",
+		"0x2222222222222222222222222222222222222222",
+		"0x1111111111111111111111111111111111111111", one, 0); err != nil {
+		t.Fatalf("correct payer must verify: %v", err)
+	}
+	if _, err := v.VerifyPaymentExact(context.Background(), "0xabc",
+		"0x2222222222222222222222222222222222222222",
+		"0x9999999999999999999999999999999999999999", one, 0); err == nil {
+		t.Fatal("expected payer mismatch rejection (R3-03)")
+	}
+	two := new(big.Int).Mul(big.NewInt(2), one)
+	if _, err := v.VerifyPaymentExact(context.Background(), "0xabc",
+		"0x2222222222222222222222222222222222222222",
+		"0x1111111111111111111111111111111111111111", two, 0); err == nil {
+		t.Fatal("expected exact-amount rejection")
+	}
+}

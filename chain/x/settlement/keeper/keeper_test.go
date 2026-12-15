@@ -46,7 +46,7 @@ func setup(t *testing.T) (keeper.Keeper, sdk.Context) {
 func createSettlement(t *testing.T, srv types.MsgServer, ctx sdk.Context) string {
 	t.Helper()
 	resp, err := srv.CreateSettlement(sdk.WrapSDKContext(ctx), &types.MsgCreateSettlement{
-		Signer: authorityAddr, RightsId: "per:right:abc", RewardId: "reward1",
+		Signer: authorityAddr, RewardId: "reward1",
 		PayerRef: "payer-1", PayeeRef: "payee-1", Amount: 5000, Currency: "USD", ProviderId: "mock-bank",
 	})
 	require.NoError(t, err)
@@ -175,4 +175,116 @@ func TestGenesisRoundTrip(t *testing.T) {
 
 	k2, ctx2 := setup(t)
 	require.NoError(t, k2.InitGenesis(ctx2, exported))
+}
+
+func TestEmergencyPauseAndCaps(t *testing.T) {
+	k, ctx := setup(t)
+	srv := keeper.NewMsgServerImpl(k)
+	id := createSettlement(t, srv, ctx)
+
+	// Non-authority cannot update params.
+	_, err := srv.UpdateParams(sdk.WrapSDKContext(ctx), &types.MsgUpdateParams{
+		Signer: strangerAddr, Params: &types.Params{Authority: authorityAddr, Paused: true},
+	})
+	require.Error(t, err)
+
+	// Authority rotates cannot sneak through params update.
+	_, err = srv.UpdateParams(sdk.WrapSDKContext(ctx), &types.MsgUpdateParams{
+		Signer: authorityAddr, Params: &types.Params{Authority: providerAddr, Paused: true},
+	})
+	require.Error(t, err)
+
+	// Pause the module.
+	_, err = srv.UpdateParams(sdk.WrapSDKContext(ctx), &types.MsgUpdateParams{
+		Signer: authorityAddr, Params: &types.Params{Authority: authorityAddr, Paused: true},
+	})
+	require.NoError(t, err)
+
+	// Create while paused is rejected.
+	_, err = srv.CreateSettlement(sdk.WrapSDKContext(ctx), &types.MsgCreateSettlement{
+		Signer: authorityAddr, RewardId: "reward2", PayerRef: "p", PayeeRef: "q",
+		Amount: 100, Currency: "USD", ProviderId: "mock-bank",
+	})
+	require.Error(t, err)
+
+	// Confirmation while paused is rejected (in-flight halts).
+	_, err = srv.SubmitConfirmation(sdk.WrapSDKContext(ctx), &types.MsgSubmitConfirmation{
+		Signer: providerAddr, SettlementId: id, ProviderRef: "tx1",
+		ConfirmationHash: bytes.Repeat([]byte{1}, 32),
+	})
+	require.Error(t, err)
+
+	// Failure reporting still works while paused (wind-down path).
+	_, err = srv.SubmitFailure(sdk.WrapSDKContext(ctx), &types.MsgSubmitFailure{
+		Signer: providerAddr, SettlementId: id, FailureReasonHash: bytes.Repeat([]byte{2}, 32),
+	})
+	require.NoError(t, err)
+
+	// Unpause with a per-settlement cap of 1000: 5000-amount create rejected.
+	_, err = srv.UpdateParams(sdk.WrapSDKContext(ctx), &types.MsgUpdateParams{
+		Signer: authorityAddr, Params: &types.Params{Authority: authorityAddr, MaxSettlementAmount: 1000},
+	})
+	require.NoError(t, err)
+	_, err = srv.CreateSettlement(sdk.WrapSDKContext(ctx), &types.MsgCreateSettlement{
+		Signer: authorityAddr, RewardId: "reward3", PayerRef: "p", PayeeRef: "q",
+		Amount: 5000, Currency: "USD", ProviderId: "mock-bank",
+	})
+	require.Error(t, err)
+	_, err = srv.CreateSettlement(sdk.WrapSDKContext(ctx), &types.MsgCreateSettlement{
+		Signer: authorityAddr, RewardId: "reward3", PayerRef: "p", PayeeRef: "q",
+		Amount: 1000, Currency: "USD", ProviderId: "mock-bank",
+	})
+	require.NoError(t, err)
+}
+
+func TestRevokedProviderAndEvidenceUniqueness(t *testing.T) {
+	k, ctx := setup(t)
+	srv := keeper.NewMsgServerImpl(k)
+	id1 := createSettlement(t, srv, ctx)
+
+	hash := bytes.Repeat([]byte{0xAB}, 32)
+
+	// Both obligation refs at once is rejected (R3-04).
+	_, err := srv.CreateSettlement(sdk.WrapSDKContext(ctx), &types.MsgCreateSettlement{
+		Signer: authorityAddr, RightsId: "per:right:x", RewardId: "rewardX",
+		PayerRef: "p", PayeeRef: "q", Amount: 10, Currency: "USD", ProviderId: "mock-bank",
+	})
+	require.Error(t, err)
+
+	// Suspend provider: confirmations must stop (R3-01).
+	_, err = srv.UpdateProviderStatus(sdk.WrapSDKContext(ctx), &types.MsgUpdateProviderStatus{
+		Signer: authorityAddr, ProviderId: "mock-bank", Status: types.ProviderSuspended,
+	})
+	require.NoError(t, err)
+	_, err = srv.SubmitConfirmation(sdk.WrapSDKContext(ctx), &types.MsgSubmitConfirmation{
+		Signer: providerAddr, SettlementId: id1, ProviderRef: "tx-1", ConfirmationHash: hash,
+	})
+	require.Error(t, err, "suspended provider must not confirm")
+
+	// Reactivate and confirm properly.
+	_, err = srv.UpdateProviderStatus(sdk.WrapSDKContext(ctx), &types.MsgUpdateProviderStatus{
+		Signer: authorityAddr, ProviderId: "mock-bank", Status: types.ProviderActive,
+	})
+	require.NoError(t, err)
+	_, err = srv.SubmitConfirmation(sdk.WrapSDKContext(ctx), &types.MsgSubmitConfirmation{
+		Signer: providerAddr, SettlementId: id1, ProviderRef: "tx-1", ConfirmationHash: hash,
+	})
+	require.NoError(t, err)
+
+	// Same evidence cannot settle a second settlement (R3-01/R3-02).
+	id2 := createSettlement(t, srv, ctx)
+	_, err = srv.SubmitConfirmation(sdk.WrapSDKContext(ctx), &types.MsgSubmitConfirmation{
+		Signer: providerAddr, SettlementId: id2, ProviderRef: "tx-2", ConfirmationHash: hash,
+	})
+	require.Error(t, err, "confirmation hash reuse must be rejected")
+	_, err = srv.SubmitConfirmation(sdk.WrapSDKContext(ctx), &types.MsgSubmitConfirmation{
+		Signer: providerAddr, SettlementId: id2, ProviderRef: "tx-1",
+		ConfirmationHash: bytes.Repeat([]byte{0xCD}, 32),
+	})
+	require.Error(t, err, "provider_ref reuse must be rejected")
+
+	// Global single-consumption across modules (R3-04).
+	require.NoError(t, k.ConsumeSettlement(ctx, id1, "economics:reward:reward1"))
+	require.NoError(t, k.ConsumeSettlement(ctx, id1, "economics:reward:reward1"), "idempotent same consumer")
+	require.Error(t, k.ConsumeSettlement(ctx, id1, "nodecapital:revenue:rev1"), "second consumer must be rejected")
 }

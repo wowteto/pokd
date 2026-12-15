@@ -43,7 +43,13 @@ type gateway struct {
 	owner         string // relayer account address (from keyring)
 	account       string // keyring account name used for relayed txs
 	webhookSecret string
-	authToken     string // shared API token; empty = no client auth (loopback devnet only)
+	// webhookSecrets optionally maps providerID -> HMAC secret (audit
+	// R3-08). When non-empty, webhooks verify per-provider and unknown
+	// providers are rejected; the single shared secret then does not
+	// authenticate any provider.
+	webhookSecrets    map[string]string
+	seenWebhookEvents map[string]bool
+	authToken         string // shared API token; empty = no client auth (loopback devnet only)
 
 	// EVM confirmation rail (audit F-02): disabled unless evmRPC is pinned by
 	// the operator. Client-supplied RPC URLs are never used.
@@ -74,6 +80,7 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8080", "listen address")
 	account := flag.String("account", "validator", "relayer account name in keyring")
 	webhookSecret := flag.String("webhook-secret", "", "HMAC secret for payment webhooks (default: $POKD_WEBHOOK_SECRET, else a random ephemeral secret)")
+	webhookSecrets := flag.String("webhook-secrets", "", "per-provider HMAC secrets as JSON object {providerID:secret} (default: $POKD_WEBHOOK_SECRETS_JSON); overrides -webhook-secret")
 	authToken := flag.String("token", "", "shared API token clients must send as X-POKD-Token (default: $POKD_GATEWAY_TOKEN; empty = no auth, loopback devnet only)")
 	evmRPC := flag.String("evm-rpc", "", "operator-pinned EVM JSON-RPC URL for /evm/confirm (empty = endpoint disabled)")
 	evmChainID := flag.String("evm-chain-id", "", "expected EVM chain ID as hex (e.g. 0x1) for /evm/confirm; empty = no chain pin")
@@ -94,6 +101,34 @@ func main() {
 		secret = hex.EncodeToString(b)
 		fmt.Fprintln(os.Stderr, "WARNING mobilegw: no -webhook-secret/$POKD_WEBHOOK_SECRET set; generated ephemeral webhook secret (restarts invalidate provider webhooks; set one for production)")
 	}
+	// Per-provider webhook secrets (audit R3-08): flag > env JSON.
+	secretsJSON := *webhookSecrets
+	if secretsJSON == "" {
+		secretsJSON = os.Getenv("POKD_WEBHOOK_SECRETS_JSON")
+	}
+	var secretsMap map[string]string
+	if secretsJSON != "" {
+		if err := json.Unmarshal([]byte(secretsJSON), &secretsMap); err != nil {
+			fatal(fmt.Errorf("parse -webhook-secrets JSON: %w", err))
+		}
+		for pid, s := range secretsMap {
+			if s == "" {
+				fatal(fmt.Errorf("empty webhook secret for provider %q", pid))
+			}
+		}
+		fmt.Fprintf(os.Stderr, "mobilegw: per-provider webhook secrets configured for %d provider(s)\n", len(secretsMap))
+	}
+	// EVM rail configuration floor (audit R3-02 residual): a pinned RPC must
+	// have a chain pin and a real confirmation depth; 0 disables checking
+	// silently, which we refuse.
+	if *evmRPC != "" {
+		if *evmChainID == "" {
+			fatal(fmt.Errorf("-evm-rpc requires -evm-chain-id pin (refusing unpinned EVM rail)"))
+		}
+		if *evmConfirmations < 6 {
+			fatal(fmt.Errorf("-evm-confirmations must be at least 6 (got %d)", *evmConfirmations))
+		}
+	}
 	token := *authToken
 	if token == "" {
 		token = os.Getenv("POKD_GATEWAY_TOKEN")
@@ -111,7 +146,8 @@ func main() {
 	g := &gateway{
 		pokdd: *pokdd, home: *home, chainID: *chainID,
 		node: *node, rpcHTTP: strings.TrimSuffix(*rpcHTTP, "/"),
-		owner: owner, account: *account, webhookSecret: secret, authToken: token,
+		owner: owner, account: *account, webhookSecret: secret, webhookSecrets: secretsMap,
+		seenWebhookEvents: map[string]bool{}, authToken: token,
 		evmRPC: strings.TrimSuffix(*evmRPC, "/"), evmChainID: *evmChainID, evmConfirmations: *evmConfirmations,
 		consumedEVMHashes: map[string]string{}, tasks: map[string]*taskInfo{},
 	}
@@ -631,36 +667,55 @@ func (g *gateway) handleEVMConfirm(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "expected_to does not match the settlement payee_ref")
 		return
 	}
+	// Audit R3-03: the payer must be bound too — payer_ref must be an EVM
+	// address and the tx sender must equal it (adapter-enforced).
+	payerRef, _ := record["payer_ref"].(string)
+	if !isEVMAddress(payerRef) {
+		writeErr(w, http.StatusBadRequest, "settlement payer_ref is not an EVM address; cannot confirm via EVM rail")
+		return
+	}
 	txKey := strings.ToLower(req.TxHash)
+	// Reserve-before-verify (audit R3-02): close the check-then-act race
+	// within this process; the chain-side confirmation-hash/provider-ref
+	// uniqueness indexes are the durable backstop across restarts.
 	g.mu.Lock()
 	if prev, used := g.consumedEVMHashes[txKey]; used {
 		g.mu.Unlock()
 		writeErr(w, http.StatusBadRequest, "tx_hash already consumed by settlement "+prev)
 		return
 	}
+	g.consumedEVMHashes[txKey] = "" // reservation marker
 	g.mu.Unlock()
+	defer func() {
+		g.mu.Lock()
+		if g.consumedEVMHashes[txKey] == "" {
+			delete(g.consumedEVMHashes, txKey)
+		}
+		g.mu.Unlock()
+	}()
 
 	verifier := settloadapters.NewEVMVerifier(g.evmRPC)
-	if g.evmChainID != "" {
-		chainID, err := verifier.ChainID(r.Context())
-		if err != nil {
-			writeErr(w, http.StatusBadGateway, "evm chain id: "+err.Error())
-			return
-		}
-		if !strings.EqualFold(chainID, g.evmChainID) {
-			writeErr(w, http.StatusBadGateway, "evm chain id mismatch: "+chainID)
-			return
-		}
-	}
-	confirmationHash, err := verifier.VerifyPaymentExact(r.Context(), req.TxHash, payeeRef, recordAmount, g.evmConfirmations)
+	chainID, err := verifier.ChainID(r.Context())
 	if err != nil {
+		writeErr(w, http.StatusBadGateway, "evm chain id: "+err.Error())
+		return
+	}
+	if !strings.EqualFold(chainID, g.evmChainID) {
+		writeErr(w, http.StatusBadGateway, "evm chain id mismatch: "+chainID)
+		return
+	}
+	if _, err := verifier.VerifyPaymentExact(r.Context(), req.TxHash, payeeRef, payerRef, recordAmount, g.evmConfirmations); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// Bind evidence to THIS settlement + chain (audit R3-02): submitted hash
+	// covers settlement id and chain id, unlike the adapter's generic hash.
+	boundPreimage := "pokd/evm-confirm-bound/v1|" + req.SettlementID + "|" + strings.ToLower(g.evmChainID) + "|" + txKey + "|" + recordAmount.String() + "|" + strings.ToLower(payeeRef)
+	boundHash := sha256.Sum256([]byte(boundPreimage))
 	if _, err := g.runTx("settlement", "submit-confirmation",
 		"--settlement-id", req.SettlementID,
 		"--provider-ref", req.TxHash,
-		"--confirmation-hash", hex.EncodeToString(confirmationHash),
+		"--confirmation-hash", hex.EncodeToString(boundHash[:]),
 	); err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
@@ -706,11 +761,36 @@ func (g *gateway) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sig := r.Header.Get("X-POKD-Signature")
-	verifier := settloadapters.WebhookVerifier{Secret: g.webhookSecret}
+	// Per-provider secrets (audit R3-08): when configured, the secret is
+	// selected by the route provider and unknown providers are rejected —
+	// provider A's credential cannot sign for provider B. The legacy single
+	// secret applies only in map-less devnet mode.
+	providerID := r.PathValue("providerID")
+	secret := g.webhookSecret
+	if len(g.webhookSecrets) > 0 {
+		secret = g.webhookSecrets[providerID]
+		if secret == "" {
+			writeErr(w, http.StatusUnauthorized, "unknown webhook provider")
+			return
+		}
+	}
+	verifier := settloadapters.WebhookVerifier{Secret: secret}
 	ev, err := verifier.Verify(body, sig)
 	if err != nil {
 		writeErr(w, http.StatusUnauthorized, err.Error())
 		return
+	}
+	// Event-level replay dedupe (in-memory; chain provider_ref uniqueness is
+	// the durable backstop).
+	if ev.EventID != "" {
+		g.mu.Lock()
+		if g.seenWebhookEvents[ev.EventID] {
+			g.mu.Unlock()
+			writeErr(w, http.StatusConflict, "webhook event already processed")
+			return
+		}
+		g.seenWebhookEvents[ev.EventID] = true
+		g.mu.Unlock()
 	}
 	// Cross-check amount/currency against the on-chain settlement record.
 	q, err := g.query("settlement", "settlement", ev.IdempotencyKey)

@@ -3,6 +3,7 @@ syntax = "proto3";
 package pokd.settlement.v1;
 
 import "cosmos/msg/v1/msg.proto";
+import "pokd/settlement/v1/settlement.proto";
 
 option go_package = "github.com/pokd/pokd/chain/x/settlement/types";
 
@@ -17,6 +18,7 @@ service Msg {
   rpc SubmitFailure(MsgSubmitFailure) returns (MsgSubmitFailureResponse);
   rpc OpenDispute(MsgOpenDispute) returns (MsgOpenDisputeResponse);
   rpc Reconcile(MsgReconcile) returns (MsgReconcileResponse);
+  rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
 }
 
 message MsgRegisterProvider {
@@ -84,3 +86,10 @@ message MsgReconcile {
   string reconciliation_ref = 3;
 }
 message MsgReconcileResponse {}
+
+message MsgUpdateParams {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  Params params = 2;
+}
+message MsgUpdateParamsResponse {}

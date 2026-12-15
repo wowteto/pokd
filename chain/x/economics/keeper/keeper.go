@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"cosmossdk.io/core/store"
+	errorsmod "cosmossdk.io/errors"
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
@@ -19,6 +20,9 @@ type IdentityKeeper interface {
 // SettlementKeeper is the subset of x/settlement used by economics.
 type SettlementKeeper interface {
 	GetSettlement(ctx sdk.Context, id string) (*settlementtypes.SettlementRecord, bool, error)
+	// ConsumeSettlement claims a settlement for exactly one obligation
+	// across all modules (audit R3-04).
+	ConsumeSettlement(ctx sdk.Context, settlementID, consumerRef string) error
 }
 
 // VerificationKeeper is the subset of x/verification used to bind PoMV
@@ -142,6 +146,50 @@ func (k Keeper) proofConsumedBy(ctx sdk.Context, proofID string) (string, bool, 
 
 func (k Keeper) markProofConsumed(ctx sdk.Context, proofID, taskID string) error {
 	return k.storeService.OpenKVStore(ctx).Set(types.ConsumedProofKey(proofID), []byte(taskID))
+}
+
+// proofSourceUsedBy returns the proof id minted from a PoMV source, if any
+// (audit R3-07: one PoMV attestation mints at most one proof).
+func (k Keeper) proofSourceUsedBy(ctx sdk.Context, did, taskID string, pubkey []byte) (string, bool, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.ProofSourceKey(did, taskID, pubkey))
+	if err != nil || bz == nil {
+		return "", false, err
+	}
+	return string(bz), true, nil
+}
+
+func (k Keeper) markProofSource(ctx sdk.Context, p *types.ContributionProofRecord) error {
+	return k.storeService.OpenKVStore(ctx).Set(types.ProofSourceKey(p.Did, p.TaskId, p.VerifierPubkey), []byte(p.ProofId))
+}
+
+// SpendBudget debits a budget by amount with active/expiry/remaining checks.
+// Used by x/nodecapital order revenue recording (audit R3-06): order money
+// must actually consume the referenced budget.
+func (k Keeper) SpendBudget(ctx sdk.Context, budgetID string, amount int64) (*types.BudgetRecord, error) {
+	if amount <= 0 {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "spend amount must be positive")
+	}
+	budget, found, err := k.GetBudget(ctx, budgetID)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errorsmod.Wrapf(types.ErrNotFound, "budget %s", budgetID)
+	}
+	if budget.Status != types.BudgetActive {
+		return nil, errorsmod.Wrap(types.ErrBudget, "budget is not active")
+	}
+	if budget.ExpiresAtUnix > 0 && ctx.BlockTime().Unix() > budget.ExpiresAtUnix {
+		return nil, errorsmod.Wrap(types.ErrBudget, "budget expired")
+	}
+	if budget.SpentAmount > budget.TotalAmount || amount > budget.TotalAmount-budget.SpentAmount {
+		return nil, errorsmod.Wrap(types.ErrBudget, "spend exceeds remaining budget")
+	}
+	budget.SpentAmount += amount
+	if err := k.setBudget(ctx, budget); err != nil {
+		return nil, err
+	}
+	return budget, nil
 }
 
 // IsProofConsumed reports the consumer id of a spent proof (audit F-07
@@ -284,6 +332,20 @@ func (k Keeper) InitGenesis(ctx sdk.Context, gs *types.GenesisState) error {
 	for _, t := range gs.Tasks {
 		if err := k.setTask(ctx, t); err != nil {
 			return err
+		}
+		// Rebuild consumed-proof index (audit R3-10): tasks that completed
+		// with a proof keep that proof spent across export/import.
+		if t.ProofId != "" {
+			if err := k.markProofConsumed(ctx, t.ProofId, t.TaskId); err != nil {
+				return err
+			}
+		}
+	}
+	for _, p := range gs.Proofs {
+		if p.Kind != "manual" && len(p.VerifierPubkey) == 32 && p.TaskId != "" {
+			if err := k.markProofSource(ctx, p); err != nil {
+				return err
+			}
 		}
 	}
 	for _, r := range gs.Rewards {

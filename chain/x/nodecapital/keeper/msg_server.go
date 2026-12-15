@@ -387,6 +387,13 @@ func (m msgServer) RecordRevenue(ctx context.Context, msg *types.MsgRecordRevenu
 	if msg.GrossAmount <= 0 || msg.OperatingCost < 0 || msg.Reserve < 0 || msg.TaxAmount < 0 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "invalid revenue amounts")
 	}
+	// Audit R3-06: gross must equal the order amount committed from the
+	// budget at creation — the recorder cannot invent revenue beyond the
+	// order. (Cost components remain recorder-reported; shares derive from
+	// bps in the same message, co-signed by customer/authority.)
+	if msg.GrossAmount != order.Amount {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "gross_amount must equal order amount")
+	}
 	if uint64(msg.OperatorBps)+uint64(msg.BackerBps) > 10000 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "share bps exceed 10000")
 	}
@@ -441,6 +448,12 @@ func (m msgServer) RecordRevenue(ctx context.Context, msg *types.MsgRecordRevenu
 	if err := record.Validate(); err != nil {
 		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
 	}
+	// Audit R3-06: actually debit the order's budget (previously orders
+	// checked remaining budget at creation but nothing ever spent it, so the
+	// same budget funded unlimited orders).
+	if _, err := m.economics.SpendBudget(ctxSDK, order.BudgetId, msg.GrossAmount); err != nil {
+		return nil, err
+	}
 	if err := m.setRevenue(ctxSDK, record); err != nil {
 		return nil, err
 	}
@@ -479,6 +492,28 @@ func (m msgServer) LinkRevenueSettlement(ctx context.Context, msg *types.MsgLink
 	}
 	if settlement.Amount != revenue.GrossAmount || settlement.Currency != revenue.Currency {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement amount/currency mismatch")
+	}
+	// Audit R3-04/R3-05: only a recorded (not yet settled) revenue may link,
+	// re-linking to a different settlement is forbidden, the payer must be
+	// the order's customer, and consumption is global across modules.
+	if revenue.State != types.RevenueRecorded {
+		return nil, errorsmod.Wrapf(types.ErrState, "revenue is %s, not recorded", revenue.State)
+	}
+	if revenue.SettlementId != "" && revenue.SettlementId != msg.SettlementId {
+		return nil, errorsmod.Wrap(types.ErrState, "revenue already linked to a different settlement")
+	}
+	order, found, err := m.GetOrder(ctxSDK, revenue.OrderId)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errorsmod.Wrapf(types.ErrNotFound, "order %s", revenue.OrderId)
+	}
+	if settlement.PayerRef != order.CustomerDid {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement payer_ref does not match order customer")
+	}
+	if err := m.settlement.ConsumeSettlement(ctxSDK, msg.SettlementId, "nodecapital:revenue:"+msg.RevenueId); err != nil {
+		return nil, err
 	}
 	// Audit F-13d: a settlement may be linked to at most one revenue.
 	if usedBy, used, err := m.settlementUsedBy(ctxSDK, msg.SettlementId); err != nil {

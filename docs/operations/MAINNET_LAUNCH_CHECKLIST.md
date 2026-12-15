@@ -1,72 +1,67 @@
 # POKD Mainnet Launch Checklist
 
-Status: **NOT a mainnet launch authorization.** This checklist sequences the
-remaining external gates so a launch can happen quickly and honestly once they
-close. Items marked DONE have in-repo evidence; items marked EXTERNAL require
-people/organizations outside this repository. Nothing here may be skipped by
-relabeling.
+Version 2.0 (real-funds directive revision) · Architecture:
+`docs/architecture/REAL_FUNDS_MAINNET_ARCHITECTURE.md` · Audit system:
+`docs/security/AI_MULTI_MODEL_AUDIT_SYSTEM.md` · Validators/genesis:
+`GENESIS_PLAN.md` · Gate evidence: `MAINNET_READINESS.md`.
 
-## Phase 0 — Candidate freeze (repository, DONE locally)
+Rule: a gate flips only on evidence. Business lines launch independently —
+one blocked line never blocks the others, and no line launches by relabeling.
 
-- [x] All engineering gates E1–E12 done (E7: one unfixable upstream advisory
-      tracked; CI gates any new advisory)
-- [x] Internal AI security audit + independent reviewer session; F-01–F-17 fixed
-- [x] Device e2e (M3/M4), offline/recovery (M5) on accelerated emulator
-- [x] Reproducible release build + checksums (E9), CI artifacts
-- [x] Key-ceremony rehearsal (local simulation) + checklist
-- [x] Vulnerability disclosure channel live (GitHub PVR)
+## Phase 0 — Candidate freeze (DONE locally)
 
-## Phase 1 — Independent assurance (EXTERNAL, blocking)
+- [x] Engineering gates E1–E12 done (E7: one unfixable upstream advisory tracked)
+- [x] AI audit rounds 0–2 executed and remediated; round 3 (funds-flow) scoped
+- [x] Device e2e + offline/recovery (M3–M5), economics e2e compensation loop
+- [x] Reproducible release build v0.1.0-pre.1 + checksums published
+- [x] Disclosure channel live (GitHub PVR)
 
-- [ ] **S1** Engage an independent audit firm/qualified auditors; publish scope
-      (all hand-written Go + mobile protocol + gateway).
-- [ ] **S2** Fix audit findings; re-test; publish audit report (or redacted
-      summary with remediation evidence).
-- [ ] Re-run gosec/govulncheck/full tests on the audited commit; freeze code.
+## Phase 1 — Assurance (S1/S2, split by tier)
 
-## Phase 2 — Keys and validators (EXTERNAL, blocking)
+- [ ] **T1/T2 (AI multi-model)**: complete round 3 funds-flow pass; publish
+      report + dispositions + regression tests. (In progress; does not
+      substitute T3.)
+- [ ] **T3 (human independent audit)**: engage qualified auditors, publish
+      report, remediate, re-test, freeze audited commit. **Hard gate for
+      real-value mainnet.**
 
-- [ ] **C1** Real multi-party key ceremony: independent holders, air-gapped
-      signing, verified backups, public transcript (rehearsal script:
-      `scripts/key-ceremony-rehearsal.ps1`).
-- [ ] Rotate `x/authority` authority to the multisig address via governance.
-- [ ] **C2** Admit independent validator operators (documented process exists);
-      each runs its own infrastructure and key custody.
-- [ ] Emergency/governance bodies staffed by distinct real people (security
-      committee powers are currently 1-of-n break-glass by design, C6/F-06
-      mitigation; oversight ratification must be genuinely separate).
+## Phase 2 — Keys & validators (C1/C2)
 
-## Phase 3 — Public testnet (EXTERNAL, blocking)
+- [ ] Real multi-party ceremony with independent holders (GENESIS_PLAN §3);
+      rehearsal script already proven locally.
+- [ ] Authority rotated to multisig via timelocked governance; old key retired.
+- [ ] Independent operators recruited, vetted, trial-run on testnet (C2).
 
-- [ ] **C3** Deploy public testnet from the frozen release build; publish
-      endpoints, genesis, validator set.
-- [ ] Monitoring/alerts live (height halt, peer loss, evidence events);
-      explorer fed from real nodes (static devnet UI replaced).
-- [ ] Soak period with fault drills: operator removal/readmission
-      (`authority-test` flow), equivocation evidence → removal (C6 flow),
-      export/import upgrade rehearsal on the public genesis.
+## Phase 3 — Public testnet (C3)
 
-## Phase 4 — Legal and money (EXTERNAL, blocking)
+- [ ] Deploy from frozen release build; real endpoints/genesis published.
+- [ ] Monitoring + explorer fed by real nodes; alerting wired to runbook.
+- [ ] Drills: equivocation→removal, export/import, pause, operator loss.
 
-- [ ] **L2/L6** Counsel opinions per launch jurisdiction (PER classification,
-      tax/accounting). Until then PER-M transfers and regulated profiles stay
-      code-disabled.
-- [ ] **L3** Regulated-profile activation policy approved (or keep disabled).
-- [ ] **L5** Real PSP contracted (universal webhook rail already proven:
-      `webhook-test` + `e2e-test`); real customer funding the first budgets.
-- [ ] **L4** PER-M marketplace activation decision recorded by counsel.
+## Phase 4 — Money business lines (legal split, per architecture §6)
 
-## Phase 5 — Launch
+Launch order is by regulatory surface, lowest first. Each line needs its own
+sign-off; none may borrow another line's approval.
 
-- [ ] Go/no-go review against `MAINNET_READINESS.md`: every gate DONE, no
-      BLOCKED/PARTIAL remaining except explicitly accepted risks signed by
-      named owners.
-- [ ] Mainnet genesis ceremony (Phase 2 keys + admitted validators), launch
-      at an announced height, public explorer + status page from real nodes.
-- [ ] Update README/status page badges only at this point.
+| Line | Activity | Needs | Status |
+|---|---|---|---|
+| A | Non-custodial PER record-keeping + signature verification | Counsel classification review of protocol + front-ends + marketing | BLOCKED on counsel (L2) |
+| B | External-rail settlement evidence (EVM receipts, PSP webhooks into chain records) | Licensed PSP partner (L5); rail code proven | BLOCKED on partner + funds |
+| C | Fiat on/off-ramp, exchange | Licensed partner entity | BLOCKED (partner-required by design) |
+| D | Custody of user assets | Custodian licensing | EXCLUDED from v1.0 design |
+| E | PER-M marketplace | Securities/token counsel + venue analysis (L4) | Code-disabled until counsel |
+| F | Charity flows on rails A+B | Charity's own solicitation compliance + PSP partner | Follows A/B |
 
-## What "done locally" does not mean
+## Phase 5 — Launch (go/no-go)
 
-Local rehearsals (devnet, emulator, simulated PSP, rehearsal ceremony) prove
-mechanics. They are not substitutes for independent audit, real holders, real
-validators, counsel, or real money. Any document claiming otherwise is wrong.
+- [ ] All Phase 1 T3, Phase 2, Phase 3 items done; Phase 4 lines A+B signed
+      off by counsel for launch jurisdictions; C/D/E explicitly out of scope
+      or licensed.
+- [ ] Staged value caps + pause drill executed (architecture §4 additions).
+- [ ] Mainnet genesis ceremony executed; badges updated only at this point.
+
+## Upgrade path v0.1.0-pre.1 → v1.0
+
+pre.2 settlement pause/caps + monitoring exports → pre.3 public-testnet
+deployment package → pre.4 audit rounds 2–3 published → 1.0-rc frozen after
+T3 remediation → 1.0 mainnet genesis. Detail in architecture §8.

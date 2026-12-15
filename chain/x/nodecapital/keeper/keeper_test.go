@@ -67,6 +67,18 @@ func (m *mockEconomics) ConsumeProof(_ sdk.Context, proofID, consumerID string) 
 	return nil
 }
 
+func (m *mockEconomics) SpendBudget(_ sdk.Context, budgetID string, amount int64) (*economicstypes.BudgetRecord, error) {
+	b, ok := m.budgets[budgetID]
+	if !ok {
+		return nil, economicstypes.ErrNotFound
+	}
+	if amount <= 0 || b.SpentAmount > b.TotalAmount || amount > b.TotalAmount-b.SpentAmount {
+		return nil, economicstypes.ErrBudget
+	}
+	b.SpentAmount += amount
+	return b, nil
+}
+
 type mockSettlement struct {
 	records map[string]*settlementtypes.SettlementRecord
 }
@@ -74,6 +86,18 @@ type mockSettlement struct {
 func (m *mockSettlement) GetSettlement(_ sdk.Context, id string) (*settlementtypes.SettlementRecord, bool, error) {
 	r, ok := m.records[id]
 	return r, ok, nil
+}
+
+func (m *mockSettlement) ConsumeSettlement(_ sdk.Context, id, consumerRef string) error {
+	r, ok := m.records[id]
+	if !ok {
+		return settlementtypes.ErrNotFound
+	}
+	if r.ConsumedBy != "" && r.ConsumedBy != consumerRef {
+		return settlementtypes.ErrState
+	}
+	r.ConsumedBy = consumerRef
+	return nil
 }
 
 func setup(t *testing.T) (keeper.Keeper, sdk.Context, *mockEconomics, *mockSettlement) {
@@ -101,9 +125,9 @@ func setup(t *testing.T) (keeper.Keeper, sdk.Context, *mockEconomics, *mockSettl
 		},
 	}
 	settle := &mockSettlement{records: map[string]*settlementtypes.SettlementRecord{
-		"settle-1":    {SettlementId: "settle-1", Amount: 10000, Currency: "USD", Status: settlementtypes.SettlementSettled},
-		"settle-pend": {SettlementId: "settle-pend", Amount: 10000, Currency: "USD", Status: settlementtypes.SettlementPending},
-		"settle-loss": {SettlementId: "settle-loss", Amount: 1000, Currency: "USD", Status: settlementtypes.SettlementSettled},
+		"settle-1":    {SettlementId: "settle-1", Amount: 10000, Currency: "USD", Status: settlementtypes.SettlementSettled, PayerRef: "did:pokd:customer1"},
+		"settle-pend": {SettlementId: "settle-pend", Amount: 10000, Currency: "USD", Status: settlementtypes.SettlementPending, PayerRef: "did:pokd:customer1"},
+		"settle-loss": {SettlementId: "settle-loss", Amount: 1000, Currency: "USD", Status: settlementtypes.SettlementSettled, PayerRef: "did:pokd:customer1"},
 	}}
 	k := keeper.NewKeeper(ss, encCfg.Codec, id, econ, settle)
 	require.NoError(t, k.InitGenesis(ctx, &types.GenesisState{Params: &types.Params{Authority: authorityAddr}}))
@@ -272,14 +296,24 @@ func TestOrderFlowAndRevenue(t *testing.T) {
 	require.Equal(t, int64(2100), rev.OperatorShare)
 	require.Equal(t, int64(0), rev.BackerShare)
 
-	// Settlement link + settle.
-	_, err = srv.LinkRevenueSettlement(wrap(ctx), &types.MsgLinkRevenueSettlement{
+	// Pending settlement is not enough (fresh setup; re-linking is forbidden).
+	k2, ctx2, _, _ := setup(t)
+	srv2 := keeper.NewMsgServerImpl(k2)
+	registerNode(t, srv2, ctx2, types.NodeHome)
+	acceptedOrder(t, srv2, ctx2)
+	_, err = srv2.RecordRevenue(wrap(ctx2), &types.MsgRecordRevenue{
+		Signer: customerAddr, RevenueId: "rev1", OrderId: "order1",
+		GrossAmount: 10000, OperatingCost: 6000, Reserve: 1000, OperatorBps: 7000,
+	})
+	require.NoError(t, err)
+	_, err = srv2.LinkRevenueSettlement(wrap(ctx2), &types.MsgLinkRevenueSettlement{
 		Signer: authorityAddr, RevenueId: "rev1", SettlementId: "settle-pend",
 	})
 	require.NoError(t, err)
-	_, err = srv.MarkRevenueSettled(wrap(ctx), &types.MsgMarkRevenueSettled{Signer: authorityAddr, RevenueId: "rev1"})
+	_, err = srv2.MarkRevenueSettled(wrap(ctx2), &types.MsgMarkRevenueSettled{Signer: authorityAddr, RevenueId: "rev1"})
 	require.Error(t, err, "pending settlement cannot settle revenue")
 
+	// Settlement link + settle (main flow).
 	_, err = srv.LinkRevenueSettlement(wrap(ctx), &types.MsgLinkRevenueSettlement{
 		Signer: authorityAddr, RevenueId: "rev1", SettlementId: "settle-1",
 	})
@@ -299,10 +333,11 @@ func TestRevenueLossFloorAndBackerGate(t *testing.T) {
 	publishProject(t, srv, ctx, []string{"C"}, hash32)
 	acceptedOrder(t, srv, ctx)
 
-	// Loss: gross 1000, cost 2000, reserve 500 -> distributable 0, shares 0.
+	// Loss: gross must equal order amount (10000, audit R3-06); costs exceed
+	// gross -> distributable 0, shares 0.
 	_, err := srv.RecordRevenue(wrap(ctx), &types.MsgRecordRevenue{
 		Signer: customerAddr, RevenueId: "rev-loss", OrderId: "order1",
-		GrossAmount: 1000, OperatingCost: 2000, Reserve: 500, OperatorBps: 5000, BackerBps: 3000,
+		GrossAmount: 10000, OperatingCost: 12000, Reserve: 500, OperatorBps: 5000, BackerBps: 3000,
 	})
 	require.NoError(t, err)
 	rev, _, _ := k.GetRevenue(ctx, "rev-loss")

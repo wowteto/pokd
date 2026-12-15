@@ -48,6 +48,36 @@ func (m *mockFeeGrant) RevokeAllowance(_ context.Context, granter, grantee sdk.A
 	return nil
 }
 
+func (m *mockFeeGrant) ListAllowances(_ context.Context, granter sdk.AccAddress, _ []sdk.AccAddress) ([]keeper.GrantInfo, error) {
+	out := []keeper.GrantInfo{}
+	for key, allowance := range m.grants {
+		parts := strings.Split(key, "->")
+		if len(parts) != 2 || parts[0] != granter.String() {
+			continue
+		}
+		info := keeper.GrantInfo{GranteeAddress: parts[1]}
+		if ba, ok := allowance.(*feegranttypes.BasicAllowance); ok && ba.SpendLimit != nil {
+			_, coin := ba.SpendLimit.Find("upokd")
+			if coin.Amount.IsInt64() {
+				info.SpendLimitUpokd = coin.Amount.Int64()
+			}
+			if ba.Expiration != nil {
+				info.ExpiresAtUnix = ba.Expiration.Unix()
+			}
+		}
+		out = append(out, info)
+	}
+	return out, nil
+}
+
+type mockBank struct {
+	balances map[string]int64
+}
+
+func (m *mockBank) GetBalance(_ context.Context, addr sdk.AccAddress, denom string) sdk.Coin {
+	return sdk.NewInt64Coin(denom, m.balances[addr.String()])
+}
+
 func setup(t *testing.T) (keeper.Keeper, sdk.Context, *mockFeeGrant) {
 	t.Helper()
 	key := storetypes.NewKVStoreKey(types.StoreKey)
@@ -56,7 +86,8 @@ func setup(t *testing.T) (keeper.Keeper, sdk.Context, *mockFeeGrant) {
 	ctx := testCtx.Ctx.WithBlockHeader(cmtproto.Header{Time: blockTime, Height: 10})
 	encCfg := moduletestutil.MakeTestEncodingConfig()
 	mock := &mockFeeGrant{grants: map[string]feegranttypes.FeeAllowanceI{}}
-	k := keeper.NewKeeper(ss, encCfg.Codec, mock)
+	bank := &mockBank{balances: map[string]int64{sponsorAddr: 1_000_000}}
+	k := keeper.NewKeeper(ss, encCfg.Codec, mock, bank)
 	require.NoError(t, k.InitGenesis(ctx, &types.GenesisState{Params: &types.Params{Authority: authorityAddr, EpochLength: 100}}))
 	return k, ctx, mock
 }

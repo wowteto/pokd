@@ -114,6 +114,7 @@ func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "GrantSponsorship", Use: "grant-sponsorship"},
 				{RpcMethod: "RecordUsage", Use: "record-usage"},
 				{RpcMethod: "RevokeSponsor", Use: "revoke-sponsor"},
+				{RpcMethod: "RevokeGrant", Use: "revoke-grant"},
 			},
 		},
 		Query: &autocliv1.ServiceCommandDescriptor{

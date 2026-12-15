@@ -228,9 +228,15 @@ func (r *RevenueRecord) Validate() error {
 	if r.GrossAmount < 0 || r.OperatingCost < 0 || r.Reserve < 0 || r.TaxAmount < 0 {
 		return fmt.Errorf("nodecapital: negative revenue amounts")
 	}
-	distributable := r.GrossAmount - r.OperatingCost - r.TaxAmount - r.Reserve
-	if distributable < 0 {
-		distributable = 0
+	// Stepwise clamped deduction + overflow-safe shares, mirroring the msg
+	// path exactly (audit residual: direct multiplication overflowed in
+	// Validate for very large distributable amounts).
+	distributable := r.GrossAmount
+	for _, cost := range []int64{r.OperatingCost, r.TaxAmount, r.Reserve} {
+		distributable -= cost
+		if distributable < 0 {
+			distributable = 0
+		}
 	}
 	if r.DistributableProfit != distributable {
 		return fmt.Errorf("nodecapital: distributable profit mismatch")
@@ -238,10 +244,14 @@ func (r *RevenueRecord) Validate() error {
 	if uint64(r.OperatorBps)+uint64(r.BackerBps) > 10000 {
 		return fmt.Errorf("nodecapital: share bps exceed 10000")
 	}
-	if r.OperatorShare != distributable*int64(r.OperatorBps)/10000 {
+	shareOf := func(bps uint32) int64 {
+		b := int64(bps)
+		return (distributable/10000)*b + (distributable%10000)*b/10000
+	}
+	if r.OperatorShare != shareOf(r.OperatorBps) {
 		return fmt.Errorf("nodecapital: operator share mismatch")
 	}
-	if r.BackerShare != distributable*int64(r.BackerBps)/10000 {
+	if r.BackerShare != shareOf(r.BackerBps) {
 		return fmt.Errorf("nodecapital: backer share mismatch")
 	}
 	switch r.State {

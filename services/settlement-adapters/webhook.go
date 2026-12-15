@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // WebhookVerifier verifies generic payment-provider webhooks without tying
@@ -35,6 +36,12 @@ type WebhookEvent struct {
 	Status         string `json:"status"`
 	Amount         int64  `json:"amount"`
 	Currency       string `json:"currency"`
+	// Timestamp (unix seconds) and EventID are optional freshness/replay
+	// fields (audit R3-08): when Timestamp is set, Verify enforces a ±5
+	// minute window; gateways additionally dedupe EventID. Providers that
+	// cannot send them rely on the chain-side provider_ref uniqueness.
+	Timestamp int64  `json:"timestamp,omitempty"`
+	EventID   string `json:"event_id,omitempty"`
 }
 
 // Verify checks the HMAC signature and parses the event.
@@ -53,6 +60,16 @@ func (v WebhookVerifier) Verify(body []byte, signatureHex string) (*WebhookEvent
 	var ev WebhookEvent
 	if err := json.Unmarshal(body, &ev); err != nil {
 		return nil, err
+	}
+	if ev.Timestamp != 0 {
+		now := time.Now().Unix()
+		diff := now - ev.Timestamp
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff > 300 {
+			return nil, errors.New("webhook: timestamp outside 5-minute freshness window")
+		}
 	}
 	return &ev, nil
 }

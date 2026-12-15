@@ -49,13 +49,25 @@ func (m *mockSettlement) GetSettlement(_ sdk.Context, id string) (*settlementtyp
 	return r, ok, nil
 }
 
+func (m *mockSettlement) ConsumeSettlement(_ sdk.Context, id, consumerRef string) error {
+	r, ok := m.records[id]
+	if !ok {
+		return settlementtypes.ErrNotFound
+	}
+	if r.ConsumedBy != "" && r.ConsumedBy != consumerRef {
+		return settlementtypes.ErrState
+	}
+	r.ConsumedBy = consumerRef
+	return nil
+}
+
 // mockVerification reports a matching PoMV for the test verifier pubkey
 // (hash32) on task1, bound to did:pokd:contrib1 (audit F-07 test fixture).
 type mockVerification struct{}
 
 func (m *mockVerification) GetPomv(_ sdk.Context, taskID string) ([]*verificationtypes.PomvRecord, error) {
 	if taskID == "task1" {
-		return []*verificationtypes.PomvRecord{{TaskId: "task1", VerifierPubkey: hash32}}, nil
+		return []*verificationtypes.PomvRecord{{TaskId: "task1", VerifierPubkey: hash32, Epoch: 1}}, nil
 	}
 	return nil, nil
 }
@@ -83,11 +95,11 @@ func setup(t *testing.T) (keeper.Keeper, sdk.Context, *mockSettlement) {
 	settle := &mockSettlement{records: map[string]*settlementtypes.SettlementRecord{
 		"settle-1": {
 			SettlementId: "settle-1", RewardId: "reward1", Status: settlementtypes.SettlementSettled,
-			Amount: 5000, Currency: "USD",
+			Amount: 5000, Currency: "USD", PayerRef: "did:pokd:holder1",
 		},
 		"settle-pending": {
 			SettlementId: "settle-pending", RewardId: "reward1", Status: settlementtypes.SettlementPending,
-			Amount: 5000, Currency: "USD",
+			Amount: 5000, Currency: "USD", PayerRef: "did:pokd:holder1",
 		},
 	}}
 	k := keeper.NewKeeper(ss, encCfg.Codec, id, settle, &mockVerification{})
@@ -204,19 +216,33 @@ func TestSettlementConfirmationRequired(t *testing.T) {
 	_, err = srv.MarkRewardSettled(ctxWrap(ctx), &types.MsgMarkRewardSettled{Signer: authorityAddr, RewardId: "reward1"})
 	require.Error(t, err)
 
-	// Pending settlement is not enough.
-	_, err = srv.LinkRewardSettlement(ctxWrap(ctx), &types.MsgLinkRewardSettlement{
+	// Pending settlement is not enough (fresh chain: link pending, mark fails).
+	k2, ctx2, _ := setup(t)
+	srv2 := keeper.NewMsgServerImpl(k2)
+	registerBudget(t, srv2, ctx2, 10000)
+	defineTask(t, srv2, ctx2, 5000)
+	approveTask(t, srv2, ctx2)
+	_, err = srv2.IssueServiceReward(ctxWrap(ctx2), &types.MsgIssueServiceReward{
+		Signer: holderAddr, RewardId: "reward1", TaskId: "task1",
+	})
+	require.NoError(t, err)
+	_, err = srv2.LinkRewardSettlement(ctxWrap(ctx2), &types.MsgLinkRewardSettlement{
 		Signer: holderAddr, RewardId: "reward1", SettlementId: "settle-pending",
 	})
 	require.NoError(t, err)
-	_, err = srv.MarkRewardSettled(ctxWrap(ctx), &types.MsgMarkRewardSettled{Signer: authorityAddr, RewardId: "reward1"})
+	_, err = srv2.MarkRewardSettled(ctxWrap(ctx2), &types.MsgMarkRewardSettled{Signer: authorityAddr, RewardId: "reward1"})
 	require.Error(t, err)
 
-	// Confirmed settlement settles the reward.
+	// Confirmed settlement settles the reward; re-linking to a different
+	// settlement afterwards is rejected (audit R3-04).
 	_, err = srv.LinkRewardSettlement(ctxWrap(ctx), &types.MsgLinkRewardSettlement{
 		Signer: holderAddr, RewardId: "reward1", SettlementId: "settle-1",
 	})
 	require.NoError(t, err)
+	_, err = srv.LinkRewardSettlement(ctxWrap(ctx), &types.MsgLinkRewardSettlement{
+		Signer: holderAddr, RewardId: "reward1", SettlementId: "settle-pending",
+	})
+	require.Error(t, err, "re-linking to a different settlement must fail")
 	_, err = srv.MarkRewardSettled(ctxWrap(ctx), &types.MsgMarkRewardSettled{Signer: authorityAddr, RewardId: "reward1"})
 	require.NoError(t, err)
 
@@ -258,7 +284,7 @@ func TestBadgesAndReputation(t *testing.T) {
 	// Submit a proof for contrib1.
 	_, err = srv.SubmitContributionProof(ctxWrap(ctx), &types.MsgSubmitContributionProof{
 		Signer: contribAddr, Did: "did:pokd:contrib1", Kind: "pomv", EvidenceHash: hash32,
-		TaskId: "task1", VerifierPubkey: hash32,
+		TaskId: "task1", VerifierPubkey: hash32, Epoch: 1,
 	})
 	require.NoError(t, err)
 
@@ -332,7 +358,7 @@ func TestEligibilityEvaluation(t *testing.T) {
 	// One proof -> eligible.
 	_, err = srv.SubmitContributionProof(ctxWrap(ctx), &types.MsgSubmitContributionProof{
 		Signer: contribAddr, Did: "did:pokd:contrib1", Kind: "pomv", EvidenceHash: hash32,
-		TaskId: "task1", VerifierPubkey: hash32,
+		TaskId: "task1", VerifierPubkey: hash32, Epoch: 1,
 	})
 	require.NoError(t, err)
 	resp, err = srv.EvaluateEligibility(ctxWrap(ctx), &types.MsgEvaluateEligibility{
@@ -357,7 +383,8 @@ func TestRejectedEvaluation(t *testing.T) {
 	_, err := srv.AcceptServiceTask(ctxWrap(ctx), &types.MsgAcceptServiceTask{Signer: contribAddr, TaskId: "task1"})
 	require.NoError(t, err)
 	proofResp, err := srv.SubmitContributionProof(ctxWrap(ctx), &types.MsgSubmitContributionProof{
-		Signer: contribAddr, Did: "did:pokd:contrib1", Kind: "manual", EvidenceHash: hash32, TaskId: "task1",
+		Signer: contribAddr, Did: "did:pokd:contrib1", Kind: "pomv", EvidenceHash: hash32,
+		TaskId: "task1", VerifierPubkey: hash32, Epoch: 1,
 	})
 	require.NoError(t, err)
 	_, err = srv.CompleteServiceTask(ctxWrap(ctx), &types.MsgCompleteServiceTask{

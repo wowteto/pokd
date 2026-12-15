@@ -14,8 +14,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
@@ -25,6 +28,27 @@ import (
 )
 
 const gatewayBase = "http://127.0.0.1:8080"
+
+// flexInt64 unmarshals from either a JSON number or a quoted decimal string
+// (CometBFT RPC tmjson emits int64/uint64 fields as strings).
+type flexInt64 int64
+
+func (f *flexInt64) UnmarshalJSON(b []byte) error {
+	s := strings.TrimSpace(string(b))
+	if len(s) >= 2 && s[0] == '"' {
+		var str string
+		if err := json.Unmarshal(b, &str); err != nil {
+			return err
+		}
+		s = str
+	}
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return err
+	}
+	*f = flexInt64(v)
+	return nil
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -95,13 +119,54 @@ func run() error {
 	}
 	fmt.Println("latest height:", height)
 
+	// CometBFT RPC JSON (tmjson) encodes int64/uint64 as strings and names
+	// the part-set header "parts"; decode via RPC-shaped structs and convert
+	// to cmtproto for VoteSignBytes (plain encoding/json into cmtproto.Block
+	// fails on string-encoded uint64 fields such as header.version.block).
 	var blockResp struct {
 		Result struct {
-			Block cmtproto.Block `json:"block"`
+			Block struct {
+				LastCommit struct {
+					Height  flexInt64 `json:"height"`
+					Round   flexInt64 `json:"round"`
+					BlockID struct {
+						Hash  string `json:"hash"`
+						Parts struct {
+							Total flexInt64 `json:"total"`
+							Hash  string    `json:"hash"`
+						} `json:"parts"`
+					} `json:"block_id"`
+					Signatures []struct {
+						BlockIDFlag      flexInt64 `json:"block_id_flag"`
+						ValidatorAddress string    `json:"validator_address"`
+						Timestamp        string    `json:"timestamp"`
+						Signature        string    `json:"signature"`
+					} `json:"signatures"`
+				} `json:"last_commit"`
+			} `json:"block"`
 		} `json:"result"`
 	}
 	if err := getJSON(fmt.Sprintf("%s/block?height=%d", gatewayBase, height), &blockResp); err != nil {
 		return err
+	}
+	rpcCommit := blockResp.Result.Block.LastCommit
+	commitHash, err := hex.DecodeString(rpcCommit.BlockID.Hash)
+	if err != nil {
+		return fmt.Errorf("decode commit block hash: %w", err)
+	}
+	pshHash, err := hex.DecodeString(rpcCommit.BlockID.Parts.Hash)
+	if err != nil {
+		return fmt.Errorf("decode part-set hash: %w", err)
+	}
+	if rpcCommit.BlockID.Parts.Total < 0 || rpcCommit.BlockID.Parts.Total > math.MaxUint32 {
+		return fmt.Errorf("part-set total out of uint32 range: %d", rpcCommit.BlockID.Parts.Total)
+	}
+	commitBlockID := cmtproto.BlockID{
+		Hash: commitHash,
+		PartSetHeader: cmtproto.PartSetHeader{
+			Total: uint32(rpcCommit.BlockID.Parts.Total), // #nosec G115 -- range-checked above
+			Hash:  pshHash,
+		},
 	}
 	var valsResp struct {
 		Result struct {
@@ -119,10 +184,6 @@ func run() error {
 	}
 
 	// 5. Verify the previous block's commit signatures locally.
-	commit := blockResp.Result.Block.LastCommit
-	if commit == nil {
-		return fmt.Errorf("block has no last_commit")
-	}
 	byAddr := map[string]ed25519.PublicKey{}
 	powerByAddr := map[string]int64{}
 	var totalPower int64
@@ -141,29 +202,47 @@ func run() error {
 	}
 	var verifiedPower int64
 	checked := 0
-	for idx, sig := range commit.Signatures {
-		if sig.BlockIdFlag != cmtproto.BlockIDFlagCommit {
+	for idx, sig := range rpcCommit.Signatures {
+		if int64(sig.BlockIDFlag) != int64(cmtproto.BlockIDFlagCommit) {
 			continue
 		}
-		addr := fmt.Sprintf("%X", sig.ValidatorAddress)
+		addr := strings.ToUpper(sig.ValidatorAddress)
 		pubKey, ok := byAddr[addr]
 		if !ok {
 			continue
 		}
+		valAddrBytes, err := hex.DecodeString(sig.ValidatorAddress)
+		if err != nil {
+			return fmt.Errorf("decode validator address: %w", err)
+		}
+		sigBytes, err := base64.StdEncoding.DecodeString(sig.Signature)
+		if err != nil {
+			return fmt.Errorf("decode signature: %w", err)
+		}
+		ts, err := time.Parse(time.RFC3339Nano, sig.Timestamp)
+		if err != nil {
+			return fmt.Errorf("parse signature timestamp %q: %w", sig.Timestamp, err)
+		}
+		if rpcCommit.Round < 0 || rpcCommit.Round > math.MaxInt32 {
+			return fmt.Errorf("commit round out of int32 range: %d", rpcCommit.Round)
+		}
+		if idx > math.MaxInt32 {
+			return fmt.Errorf("validator index out of int32 range: %d", idx)
+		}
 		// Reconstruct the vote exactly as CometBFT signed it.
 		vote := &cmtproto.Vote{
 			Type:             cmtproto.PrecommitType,
-			Height:           commit.Height,
-			Round:            commit.Round,
-			BlockID:          commit.BlockID,
-			Timestamp:        sig.Timestamp,
-			ValidatorAddress: sig.ValidatorAddress,
-			ValidatorIndex:   int32(idx),
-			Signature:        sig.Signature,
+			Height:           int64(rpcCommit.Height),
+			Round:            int32(rpcCommit.Round), // #nosec G115 -- range-checked above
+			BlockID:          commitBlockID,
+			Timestamp:        ts,
+			ValidatorAddress: valAddrBytes,
+			ValidatorIndex:   int32(idx), // #nosec G115 -- range-checked above
+			Signature:        sigBytes,
 		}
 		signBytes := cmttypes.VoteSignBytes(chainID, vote)
 		checked++
-		if ed25519.Verify(pubKey, signBytes, sig.Signature) {
+		if ed25519.Verify(pubKey, signBytes, sigBytes) {
 			verifiedPower += powerByAddr[addr]
 		}
 	}
@@ -179,7 +258,7 @@ func run() error {
 	if attHeight > deadline {
 		attHeight = deadline
 	}
-	resultHash := commit.BlockID.Hash
+	resultHash := commitHash
 	signed := verttypes.AttestationBytes(chainID, taskID, inputHash, pub, result, resultHash, attHeight, 1)
 	signature := ed25519.Sign(priv, signed)
 	_, err = postJSON(gatewayBase+"/attestations", map[string]any{

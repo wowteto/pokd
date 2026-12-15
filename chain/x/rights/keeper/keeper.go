@@ -1,7 +1,10 @@
 package keeper
 
 import (
+	"encoding/binary"
+
 	"cosmossdk.io/core/store"
+	errorsmod "cosmossdk.io/errors"
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
@@ -21,6 +24,10 @@ type IdentityKeeper interface {
 // SettlementKeeper is the subset of x/settlement used for right settlement.
 type SettlementKeeper interface {
 	GetSettlement(ctx sdk.Context, id string) (*settlementtypes.SettlementRecord, bool, error)
+	GetProvider(ctx sdk.Context, id string) (*settlementtypes.ProviderRecord, bool, error)
+	// ConsumeSettlement claims a settlement for exactly one obligation
+	// globally (audit R3-04).
+	ConsumeSettlement(ctx sdk.Context, settlementID, consumerRef string) error
 }
 
 // Keeper stores PER rights commitments and lifecycle state.
@@ -69,6 +76,13 @@ func (k Keeper) InitGenesis(ctx sdk.Context, gs *types.GenesisState) error {
 	}
 	for _, d := range gs.Delegations {
 		if err := k.setDelegation(ctx, d); err != nil {
+			return err
+		}
+	}
+	// Approvals are anti-replay state: restore them so a migrated chain
+	// cannot re-count the same approvals (audit R3-10).
+	for _, a := range gs.Approvals {
+		if err := st.Set(types.ApprovalKey(a.RightsId, a.RuleIndex, a.Approver), []byte{1}); err != nil {
 			return err
 		}
 	}
@@ -134,7 +148,46 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 		return nil, err
 	}
 
-	return &types.GenesisState{Rights: rights, Compositions: compositions, Params: params, Delegations: delegations}, nil
+	approvals := make([]*types.ApprovalRecord, 0)
+	it, err = st.Iterator(types.ApprovalKeyPrefix, types.PrefixEndBytes(types.ApprovalKeyPrefix))
+	if err != nil {
+		return nil, err
+	}
+	for ; it.Valid(); it.Next() {
+		rec, err := parseApprovalKey(it.Key())
+		if err != nil {
+			_ = it.Close()
+			return nil, err
+		}
+		approvals = append(approvals, rec)
+	}
+	if err := it.Close(); err != nil {
+		return nil, err
+	}
+
+	return &types.GenesisState{Rights: rights, Compositions: compositions, Params: params, Delegations: delegations, Approvals: approvals}, nil
+}
+
+// parseApprovalKey decodes ApprovalKey layout:
+// pref || rightsID || 0x00 || be32(ruleIndex) || 0x00 || approver
+func parseApprovalKey(key []byte) (*types.ApprovalRecord, error) {
+	rest := key[len(types.ApprovalKeyPrefix):]
+	sep := -1
+	for i, b := range rest {
+		if b == 0x00 {
+			sep = i
+			break
+		}
+	}
+	if sep < 0 || len(rest) < sep+1+4+1 {
+		return nil, errorsmod.Wrap(types.ErrInvalidDefinition, "malformed approval key")
+	}
+	rightsID := string(rest[:sep])
+	ruleIndex := binary.BigEndian.Uint32(rest[sep+1 : sep+5])
+	if rest[sep+5] != 0x00 {
+		return nil, errorsmod.Wrap(types.ErrInvalidDefinition, "malformed approval key separator")
+	}
+	return &types.ApprovalRecord{RightsId: rightsID, RuleIndex: ruleIndex, Approver: string(rest[sep+6:])}, nil
 }
 
 // GetRight returns a rights record by id.

@@ -164,6 +164,11 @@ func (m msgServer) ExerciseRight(ctx context.Context, msg *types.MsgExerciseRigh
 			return nil, err
 		}
 		for _, d := range delegations {
+			// Audit R3-11: a delegation only authorizes exercise while its
+			// grantor is still the current holder.
+			if d.HolderDid != record.HolderRef {
+				continue
+			}
 			if d.Status != types.DelegationActive || ctxSDK.BlockHeight() >= d.ExpiresAtHeight {
 				continue
 			}
@@ -368,16 +373,22 @@ func (m msgServer) ComposeRights(ctx context.Context, msg *types.MsgComposeRight
 		// Audit F-09a: EVERY component must be authorized — the signer must
 		// control that component's issuer or its current holder. Controlling
 		// one component's issuer no longer legitimizes bundling others.
-		isIssuer, err := m.identity.IsController(ctxSDK, right.Issuer, msg.Signer)
-		if err != nil {
-			return nil, err
+		// Audit R3-13: components must be live (Issued/Active, unexpired) and
+		// the composer must control each component's CURRENT holder. Issuer
+		// control alone is not enough to bundle other holders' rights.
+		compState := perlifecycle.State(right.State)
+		if compState != perlifecycle.Issued && compState != perlifecycle.Active {
+			return nil, errorsmod.Wrapf(types.ErrInvalidState, "component %s is %s, not composable", c.RightsId, right.State)
+		}
+		if right.ExpiresAt != 0 && ctxSDK.BlockTime().Unix() > right.ExpiresAt {
+			return nil, errorsmod.Wrapf(types.ErrInvalidState, "component %s is expired", c.RightsId)
 		}
 		isHolder, err := m.identity.IsController(ctxSDK, right.HolderRef, msg.Signer)
 		if err != nil {
 			return nil, err
 		}
-		if !isIssuer && !isHolder {
-			return nil, errorsmod.Wrapf(types.ErrUnauthorized, "signer does not control issuer or holder of component %s", c.RightsId)
+		if !isHolder {
+			return nil, errorsmod.Wrapf(types.ErrUnauthorized, "signer does not control current holder of component %s", c.RightsId)
 		}
 		authorized = true
 		comp.Components = append(comp.Components, percomposition.Component{
@@ -389,7 +400,7 @@ func (m msgServer) ComposeRights(ctx context.Context, msg *types.MsgComposeRight
 		})
 	}
 	if !authorized {
-		return nil, errorsmod.Wrap(types.ErrUnauthorized, "signer does not control any component issuer or holder")
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "signer does not control any component holder")
 	}
 	for _, e := range msg.Edges {
 		comp.Edges = append(comp.Edges, percomposition.Edge{From: e.From, To: e.To, Kind: percomposition.EdgeKind(e.Kind)})
@@ -482,6 +493,20 @@ func (m msgServer) TransferRight(ctx context.Context, msg *types.MsgTransferRigh
 	}
 	record.HolderKind = string(pertypes.HolderDID)
 	record.HolderRef = msg.NewHolderDid
+	// Audit R3-11: transfer revokes all outstanding delegations — the former
+	// holder's delegates must not retain exercise rights over the sold right.
+	delegations, err := m.GetDelegationsForRight(ctxSDK, record.RightsId)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range delegations {
+		if d.Status == types.DelegationActive {
+			d.Status = types.DelegationRevoked
+			if err := m.setDelegation(ctxSDK, d); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if err := m.applyState(ctxSDK, record, state); err != nil {
 		return nil, err
 	}
@@ -640,7 +665,7 @@ func (m msgServer) SettleRight(ctx context.Context, msg *types.MsgSettleRight) (
 	if msg.Signer != authority {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only the rights authority may settle")
 	}
-	record, _, err := m.loadAction(ctxSDK, msg.Definition, msg.ActionSeq)
+	record, def, err := m.loadAction(ctxSDK, msg.Definition, msg.ActionSeq)
 	if err != nil {
 		return nil, err
 	}
@@ -660,6 +685,32 @@ func (m msgServer) SettleRight(ctx context.Context, msg *types.MsgSettleRight) (
 	}
 	if settlement.Status != "settled" {
 		return nil, errorsmod.Wrap(types.ErrInvalidState, "settlement is not confirmed by the provider")
+	}
+	// Audit R3-05: bind currency/provider-class/payee from the definition.
+	// (PER definitions commit monetary terms by hash; there is no numeric
+	// obligation amount on-chain to compare — residual documented in the
+	// Round-3 addendum.)
+	if def.Settlement.Currency != "" && settlement.Currency != def.Settlement.Currency {
+		return nil, errorsmod.Wrap(types.ErrInvalidState, "settlement currency does not match definition")
+	}
+	if def.Settlement.ProviderClass != "" {
+		provider, pFound, err := m.settlement.GetProvider(ctxSDK, settlement.ProviderId)
+		if err != nil {
+			return nil, err
+		}
+		if !pFound {
+			return nil, errorsmod.Wrapf(types.ErrNotFound, "provider %s", settlement.ProviderId)
+		}
+		if provider.ProviderId != def.Settlement.ProviderClass && provider.AdapterKind != def.Settlement.ProviderClass {
+			return nil, errorsmod.Wrap(types.ErrInvalidState, "settlement provider does not match definition provider_class")
+		}
+	}
+	if record.HolderKind == string(pertypes.HolderDID) && settlement.PayeeRef != record.HolderRef {
+		return nil, errorsmod.Wrap(types.ErrInvalidState, "settlement payee does not match current holder")
+	}
+	// Global single-consumption (audit R3-04).
+	if err := m.settlement.ConsumeSettlement(ctxSDK, msg.SettlementId, "rights:"+record.RightsId); err != nil {
+		return nil, err
 	}
 	if err := m.applyState(ctxSDK, record, perlifecycle.Settled); err != nil {
 		return nil, err

@@ -117,6 +117,7 @@ func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "SubmitFailure", Use: "submit-failure"},
 				{RpcMethod: "OpenDispute", Use: "open-dispute"},
 				{RpcMethod: "Reconcile", Use: "reconcile"},
+				{RpcMethod: "UpdateParams", Use: "update-params"},
 			},
 		},
 		Query: &autocliv1.ServiceCommandDescriptor{

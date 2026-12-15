@@ -3,6 +3,7 @@ package keeper
 import (
 	"context"
 	"encoding/hex"
+	"fmt"
 
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -90,11 +91,22 @@ func (m msgServer) CreateSettlement(ctx context.Context, msg *types.MsgCreateSet
 	if msg.Signer != params.Authority && msg.Signer != provider.SignerAddress {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only authority or the provider may create a settlement")
 	}
+	// Emergency pause + staged value cap (real-funds safety, architecture §4):
+	// when paused, no new obligations are created; confirmations halt too.
+	if params.Paused {
+		return nil, errorsmod.Wrap(types.ErrState, "settlement module is paused by authority")
+	}
 	if msg.Amount <= 0 || msg.Currency == "" || msg.PayerRef == "" || msg.PayeeRef == "" {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "amount, currency, payer and payee are required")
 	}
-	if msg.RightsId == "" && msg.RewardId == "" {
-		return nil, errorsmod.Wrap(types.ErrInvalid, "rights_id or reward_id is required")
+	if params.MaxSettlementAmount > 0 && msg.Amount > params.MaxSettlementAmount {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "amount exceeds max_settlement_amount cap")
+	}
+	// Exactly one obligation per settlement (audit R3-04): a record naming
+	// both a right and a reward could discharge two obligations with one
+	// payment once consumed globally.
+	if (msg.RightsId == "") == (msg.RewardId == "") {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "exactly one of rights_id or reward_id is required")
 	}
 
 	height := ctxSDK.BlockHeight()
@@ -141,11 +153,39 @@ func (m msgServer) SubmitConfirmation(ctx context.Context, msg *types.MsgSubmitC
 	if msg.Signer != provider.SignerAddress {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only the provider signer may confirm")
 	}
+	// Audit R3-01: a suspended/revoked provider must not be able to confirm.
+	// (Pause via Params.Paused is the broader halt; revocation alone now also
+	// stops confirmations.)
+	if provider.Status != types.ProviderActive {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "provider is not active")
+	}
+	// Emergency pause halts confirmations as well (failures/disputes remain
+	// available so in-flight obligations can be wound down).
+	params, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if params.Paused {
+		return nil, errorsmod.Wrap(types.ErrState, "settlement module is paused by authority")
+	}
 	if record.Status != types.SettlementPending {
 		return nil, errorsmod.Wrapf(types.ErrState, "cannot confirm from %s", record.Status)
 	}
 	if msg.ProviderRef == "" || len(msg.ConfirmationHash) != 32 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "provider_ref and 32-byte confirmation_hash are required")
+	}
+	// Evidence uniqueness (audit R3-01/R3-02): one confirmation hash and one
+	// (provider, provider_ref) pair may settle exactly one settlement,
+	// enforced on-chain so restarts/races at the gateway cannot replay.
+	if existingID, used, err := m.settlementByConfirmationHash(ctxSDK, msg.ConfirmationHash); err != nil {
+		return nil, err
+	} else if used && existingID != record.SettlementId {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "confirmation_hash already used by another settlement")
+	}
+	if existingID, used, err := m.settlementByProviderRef(ctxSDK, record.ProviderId, msg.ProviderRef); err != nil {
+		return nil, err
+	} else if used && existingID != record.SettlementId {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "provider_ref already used by another settlement")
 	}
 	record.ProviderRef = msg.ProviderRef
 	record.ConfirmationHash = msg.ConfirmationHash
@@ -170,6 +210,12 @@ func (m msgServer) SubmitFailure(ctx context.Context, msg *types.MsgSubmitFailur
 	}
 	if msg.Signer != provider.SignerAddress {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only the provider signer may report failure")
+	}
+	// A revoked provider may not move settlements in either direction
+	// (audit R3-01); suspended providers may still report failures to wind
+	// down in-flight obligations.
+	if provider.Status == types.ProviderRevoked {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "provider is revoked")
 	}
 	if record.Status != types.SettlementPending {
 		return nil, errorsmod.Wrapf(types.ErrState, "cannot fail from %s", record.Status)
@@ -198,6 +244,9 @@ func (m msgServer) OpenDispute(ctx context.Context, msg *types.MsgOpenDispute) (
 	}
 	if msg.Signer != params.Authority && msg.Signer != provider.SignerAddress {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only the authority or the provider signer may dispute")
+	}
+	if msg.Signer == provider.SignerAddress && provider.Status == types.ProviderRevoked {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "provider is revoked")
 	}
 	// Settled payments are final here; disputes may only open from pending,
 	// so a dispute can never retroactively wedge a completed settlement.
@@ -247,6 +296,37 @@ func (m msgServer) Reconcile(ctx context.Context, msg *types.MsgReconcile) (*typ
 		return nil, err
 	}
 	return &types.MsgReconcileResponse{}, nil
+}
+
+// UpdateParams replaces module params (authority-only). The authority field
+// must stay equal to the current authority — rotation goes through the
+// ceremony/governance path, not a silent params rewrite.
+func (m msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams) (*types.MsgUpdateParamsResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
+		return nil, err
+	}
+	if msg.Params == nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "params are required")
+	}
+	current, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Params.Authority != current.Authority {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "params.authority must equal current authority")
+	}
+	if err := msg.Params.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	if err := m.setParams(ctxSDK, msg.Params); err != nil {
+		return nil, err
+	}
+	emit(ctxSDK, "settlement_params_updated",
+		sdk.NewAttribute("paused", fmt.Sprintf("%v", msg.Params.Paused)),
+		sdk.NewAttribute("max_settlement_amount", fmt.Sprintf("%d", msg.Params.MaxSettlementAmount)),
+	)
+	return &types.MsgUpdateParamsResponse{}, nil
 }
 
 func (m msgServer) load(ctx sdk.Context, settlementID string) (*types.SettlementRecord, *types.ProviderRecord, error) {

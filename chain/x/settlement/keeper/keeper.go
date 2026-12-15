@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"cosmossdk.io/core/store"
+	errorsmod "cosmossdk.io/errors"
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
@@ -78,7 +79,67 @@ func (k Keeper) setSettlement(ctx sdk.Context, s *types.SettlementRecord) error 
 	if err != nil {
 		return err
 	}
-	return k.storeService.OpenKVStore(ctx).Set(types.SettlementKey(s.SettlementId), bz)
+	st := k.storeService.OpenKVStore(ctx)
+	if err := st.Set(types.SettlementKey(s.SettlementId), bz); err != nil {
+		return err
+	}
+	// Maintain evidence-uniqueness indexes (audit R3-01/R3-02). Indexes are
+	// derived state: InitGenesis rebuilds them by re-setting every record,
+	// so they survive export/import (R3-10 settlement part).
+	if len(s.ConfirmationHash) > 0 {
+		if err := st.Set(types.ConfirmationHashKey(s.ConfirmationHash), []byte(s.SettlementId)); err != nil {
+			return err
+		}
+	}
+	if s.ProviderRef != "" {
+		if err := st.Set(types.ProviderRefKey(s.ProviderId, s.ProviderRef), []byte(s.SettlementId)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// settlementByConfirmationHash returns the settlement id that already used
+// an evidence hash, if any.
+func (k Keeper) settlementByConfirmationHash(ctx sdk.Context, hash []byte) (string, bool, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.ConfirmationHashKey(hash))
+	if err != nil || bz == nil {
+		return "", false, err
+	}
+	return string(bz), true, nil
+}
+
+// settlementByProviderRef returns the settlement id that already used a
+// (provider, provider_ref) pair, if any.
+func (k Keeper) settlementByProviderRef(ctx sdk.Context, providerID, providerRef string) (string, bool, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.ProviderRefKey(providerID, providerRef))
+	if err != nil || bz == nil {
+		return "", false, err
+	}
+	return string(bz), true, nil
+}
+
+// ConsumeSettlement atomically claims a settlement for exactly one
+// obligation across all modules (audit R3-04). consumerRef is stable and
+// namespaced ("economics:reward:<id>", "nodecapital:revenue:<id>",
+// "rights:<id>"). Re-consuming with the same ref is idempotent; a different
+// ref is rejected.
+func (k Keeper) ConsumeSettlement(ctx sdk.Context, settlementID, consumerRef string) error {
+	rec, found, err := k.GetSettlement(ctx, settlementID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return errorsmod.Wrapf(types.ErrNotFound, "%s", settlementID)
+	}
+	if rec.ConsumedBy != "" && rec.ConsumedBy != consumerRef {
+		return errorsmod.Wrapf(types.ErrState, "settlement already consumed by %s", rec.ConsumedBy)
+	}
+	if rec.ConsumedBy == consumerRef {
+		return nil
+	}
+	rec.ConsumedBy = consumerRef
+	return k.setSettlement(ctx, rec)
 }
 
 // InitGenesis writes settlement state.

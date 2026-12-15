@@ -141,14 +141,26 @@ func (m msgServer) SubmitContributionProof(ctx context.Context, msg *types.MsgSu
 			return nil, err
 		}
 		matched := false
+		var matchedEpoch uint64
 		for _, p := range pomvs {
 			if bytes.Equal(p.VerifierPubkey, msg.VerifierPubkey) {
 				matched = true
+				matchedEpoch = p.Epoch
 				break
 			}
 		}
 		if !matched {
 			return nil, errorsmod.Wrap(types.ErrNotFound, "no PoMV record for task and verifier pubkey")
+		}
+		// Audit R3-07: bind epoch to the PoMV record, and one PoMV source
+		// mints at most one proof (varying EvidenceHash cannot clone proofs).
+		if msg.Epoch != matchedEpoch {
+			return nil, errorsmod.Wrap(types.ErrInvalid, "epoch does not match PoMV record epoch")
+		}
+		if existing, used, err := m.proofSourceUsedBy(ctxSDK, msg.Did, msg.TaskId, msg.VerifierPubkey); err != nil {
+			return nil, err
+		} else if used {
+			return nil, errorsmod.Wrapf(types.ErrDuplicate, "PoMV source already minted proof %s", existing)
 		}
 		verifier, found, err := m.verification.GetVerifierByPubkey(ctxSDK, msg.VerifierPubkey)
 		if err != nil {
@@ -172,6 +184,11 @@ func (m msgServer) SubmitContributionProof(ctx context.Context, msg *types.MsgSu
 	if err := m.setProof(ctxSDK, proof); err != nil {
 		return nil, err
 	}
+	if proof.Kind != "manual" {
+		if err := m.markProofSource(ctxSDK, proof); err != nil {
+			return nil, err
+		}
+	}
 	return &types.MsgSubmitContributionProofResponse{ProofId: proofID}, nil
 }
 
@@ -186,6 +203,10 @@ func (m msgServer) DefineServiceTask(ctx context.Context, msg *types.MsgDefineSe
 	}
 	if err := m.requireController(ctxSDK, budget.HolderDid, msg.Signer); err != nil {
 		return nil, err
+	}
+	// Audit R3-07: evaluator and contributor must be distinct DIDs.
+	if msg.EvaluatorDid == msg.ContributorDid {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "evaluator_did must differ from contributor_did")
 	}
 	if budget.Status != types.BudgetActive {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "budget is not active")
@@ -262,6 +283,11 @@ func (m msgServer) CompleteServiceTask(ctx context.Context, msg *types.MsgComple
 	if !found || proof.Did != task.ContributorDid {
 		return nil, errorsmod.Wrap(types.ErrNotFound, "contribution proof not found for contributor")
 	}
+	// Audit R3-07: self-attested manual proofs cannot complete value-bearing
+	// tasks; completion requires a verification-bound (PoMV) proof.
+	if proof.Kind == "manual" {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "manual proofs cannot complete service tasks")
+	}
 	// Audit F-07: proofs are single-use — one proof completes one task.
 	if consumedBy, used, err := m.proofConsumedBy(ctxSDK, msg.ProofId); err != nil {
 		return nil, err
@@ -285,6 +311,13 @@ func (m msgServer) EvaluateServiceTask(ctx context.Context, msg *types.MsgEvalua
 	}
 	if err := m.requireController(ctxSDK, task.EvaluatorDid, msg.Signer); err != nil {
 		return nil, err
+	}
+	// Audit R3-07: the evaluator signer must not also control the contributor
+	// DID (no self-approval through a second DID under one key).
+	if selfControl, err := m.identity.IsController(ctxSDK, task.ContributorDid, msg.Signer); err != nil {
+		return nil, err
+	} else if selfControl {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "evaluator signer also controls contributor DID")
 	}
 	if task.State != types.TaskCompleted {
 		return nil, errorsmod.Wrapf(types.ErrState, "evaluate from %s", task.State)
@@ -412,6 +445,22 @@ func (m msgServer) LinkRewardSettlement(ctx context.Context, msg *types.MsgLinkR
 	if settlement.Amount != reward.Amount || settlement.Currency != reward.Currency {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement amount/currency do not match reward")
 	}
+	// Audit R3-04/R3-05: only a pending reward may be linked (no re-linking a
+	// settled/failed reward or swapping its settlement), and the payer must
+	// be the budget holder (payer_ref convention: the payer DID).
+	if reward.State != types.RewardPending {
+		return nil, errorsmod.Wrapf(types.ErrState, "reward is %s, not settlement_pending", reward.State)
+	}
+	if reward.SettlementId != "" && reward.SettlementId != msg.SettlementId {
+		return nil, errorsmod.Wrap(types.ErrState, "reward already linked to a different settlement")
+	}
+	if settlement.PayerRef != budget.HolderDid {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement payer_ref does not match budget holder")
+	}
+	// Global single-consumption: this settlement can discharge this reward only.
+	if err := m.settlement.ConsumeSettlement(ctxSDK, msg.SettlementId, "economics:reward:"+msg.RewardId); err != nil {
+		return nil, err
+	}
 	reward.SettlementId = msg.SettlementId
 	return &types.MsgLinkRewardSettlementResponse{}, m.setReward(ctxSDK, reward)
 }
@@ -461,13 +510,14 @@ func (m msgServer) AwardBadge(ctx context.Context, msg *types.MsgAwardBadge) (*t
 	if msg.BadgeId == "" || len(msg.CriteriaHash) != 32 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "badge_id and criteria_hash are required")
 	}
-	// Badges recognize verifiable work: the subject must have contribution proofs.
+	// Badges recognize verifiable work: the subject must have non-manual
+	// (verification-bound) contribution proofs (audit R3-07).
 	proofs, err := m.GetProofsByDid(ctxSDK, msg.Did)
 	if err != nil {
 		return nil, err
 	}
-	if len(proofs) == 0 {
-		return nil, errorsmod.Wrap(types.ErrInvalid, "subject has no contribution proofs")
+	if countVerifiedProofs(proofs) == 0 {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "subject has no verified contribution proofs")
 	}
 	if _, found, err := m.GetBadge(ctxSDK, msg.BadgeId); err != nil {
 		return nil, err
@@ -534,7 +584,7 @@ func (m msgServer) UpdateReputation(ctx context.Context, msg *types.MsgUpdateRep
 		Did:          msg.Did,
 		EarnedPoints: msg.EarnedPoints,
 		InvalidCount: msg.InvalidCount,
-		ProofsCount:  uint64(len(proofs)),
+		ProofsCount:  countVerifiedProofs(proofs),
 		EvidenceHash: msg.EvidenceHash,
 		UpdatedAt:    ctxSDK.BlockTime().Unix(),
 	}
@@ -560,12 +610,13 @@ func (m msgServer) EvaluateEligibility(ctx context.Context, msg *types.MsgEvalua
 	if err != nil {
 		return nil, err
 	}
+	verifiedCount := countVerifiedProofs(proofs)
 	record := &types.EligibilityRecord{
 		Did:          msg.Did,
 		CriteriaHash: msg.CriteriaHash,
 		MinProofs:    msg.MinProofs,
-		ProofsCount:  uint64(len(proofs)),
-		Eligible:     uint64(len(proofs)) >= msg.MinProofs,
+		ProofsCount:  verifiedCount,
+		Eligible:     verifiedCount >= msg.MinProofs,
 		EvaluatedAt:  ctxSDK.BlockTime().Unix(),
 	}
 	if err := m.setEligibility(ctxSDK, record); err != nil {
@@ -596,6 +647,19 @@ func (m msgServer) requireController(ctx sdk.Context, did, signer string) error 
 		return errorsmod.Wrapf(types.ErrUnauthorized, "%s does not control %s", signer, did)
 	}
 	return nil
+}
+
+// countVerifiedProofs counts verification-bound (non-manual) proofs.
+// Manual proofs are self-attested records and must not unlock badges,
+// eligibility, or task completion (audit R3-07).
+func countVerifiedProofs(proofs []*types.ContributionProofRecord) uint64 {
+	var n uint64
+	for _, p := range proofs {
+		if p.Kind != "manual" {
+			n++
+		}
+	}
+	return n
 }
 
 func deriveID(domain string, parts ...any) string {

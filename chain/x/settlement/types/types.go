@@ -33,6 +33,11 @@ var (
 	ParamsKey         = []byte{0x00}
 	ProviderKeyPref   = []byte{0x01}
 	SettlementKeyPref = []byte{0x02}
+	// ConfirmationHashKeyPref indexes settlements by confirmation evidence
+	// hash (audit R3-01/R3-02: one evidence item settles one obligation).
+	ConfirmationHashKeyPref = []byte{0x03}
+	// ProviderRefKeyPref indexes settlements by (provider_id, provider_ref).
+	ProviderRefKeyPref = []byte{0x04}
 )
 
 // ProviderKey returns the store key for a provider.
@@ -43,6 +48,18 @@ func ProviderKey(id string) []byte {
 // SettlementKey returns the store key for a settlement.
 func SettlementKey(id string) []byte {
 	return append(append([]byte{}, SettlementKeyPref...), append([]byte(id), 0x00)...)
+}
+
+// ConfirmationHashKey returns the evidence-uniqueness index key.
+func ConfirmationHashKey(hash []byte) []byte {
+	return append(append([]byte{}, ConfirmationHashKeyPref...), hash...)
+}
+
+// ProviderRefKey returns the (provider, provider_ref) uniqueness index key.
+func ProviderRefKey(providerID, providerRef string) []byte {
+	key := append(append([]byte{}, ProviderRefKeyPref...), []byte(providerID)...)
+	key = append(key, 0x00)
+	return append(key, []byte(providerRef)...)
 }
 
 // PrefixEndBytes returns the end key for a prefix.
@@ -85,6 +102,9 @@ func (p *Params) Validate() error {
 	}
 	if _, err := sdk.AccAddressFromBech32(p.Authority); err != nil {
 		return fmt.Errorf("settlement: invalid authority: %w", err)
+	}
+	if p.MaxSettlementAmount < 0 {
+		return fmt.Errorf("settlement: max_settlement_amount must be non-negative")
 	}
 	return nil
 }

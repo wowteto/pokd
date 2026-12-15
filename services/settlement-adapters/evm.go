@@ -92,14 +92,18 @@ func (v *EVMVerifier) ChainID(ctx context.Context) (string, error) {
 // VerifyPaymentExact is the strict variant used for settlement binding
 // (audit F-02): the returned tx must be the requested hash, pay exactly
 // exactAmountWei to expectedTo, have a successful receipt, and be buried at
-// least minConfirmations blocks deep.
-func (v *EVMVerifier) VerifyPaymentExact(ctx context.Context, txHash, expectedTo string, exactAmountWei *big.Int, minConfirmations int64) ([]byte, error) {
+// least minConfirmations blocks deep. When expectedFrom is non-empty the
+// payer (tx.From and receipt.From) must match it (audit R3-03).
+func (v *EVMVerifier) VerifyPaymentExact(ctx context.Context, txHash, expectedTo, expectedFrom string, exactAmountWei *big.Int, minConfirmations int64) ([]byte, error) {
 	tx, err := v.getTransaction(ctx, txHash)
 	if err != nil {
 		return nil, err
 	}
 	if !strings.EqualFold(tx.Hash, txHash) {
 		return nil, fmt.Errorf("evm: tx hash mismatch %s != %s", tx.Hash, txHash)
+	}
+	if expectedFrom != "" && !strings.EqualFold(tx.From, expectedFrom) {
+		return nil, fmt.Errorf("evm: tx payer %s != expected %s", tx.From, expectedFrom)
 	}
 	if !strings.EqualFold(tx.To, expectedTo) {
 		return nil, fmt.Errorf("evm: tx pays %s, expected %s", tx.To, expectedTo)
@@ -120,6 +124,9 @@ func (v *EVMVerifier) VerifyPaymentExact(ctx context.Context, txHash, expectedTo
 	}
 	if !strings.EqualFold(receipt.To, expectedTo) {
 		return nil, fmt.Errorf("evm: receipt to %s != expected %s", receipt.To, expectedTo)
+	}
+	if expectedFrom != "" && receipt.From != "" && !strings.EqualFold(receipt.From, expectedFrom) {
+		return nil, fmt.Errorf("evm: receipt payer %s != expected %s", receipt.From, expectedFrom)
 	}
 	blockNum, ok := parseHexUint(receipt.BlockNumber)
 	if !ok {

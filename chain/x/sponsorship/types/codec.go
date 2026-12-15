@@ -17,6 +17,7 @@ func RegisterInterfaces(registry codectypes.InterfaceRegistry) {
 		&MsgGrantSponsorship{},
 		&MsgRecordUsage{},
 		&MsgRevokeSponsor{},
+		&MsgRevokeGrant{},
 	)
 	msgservice.RegisterMsgServiceDesc(registry, &_Msg_serviceDesc)
 }

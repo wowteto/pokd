@@ -259,6 +259,7 @@ func NewPOKDApp(
 		runtime.NewKVStoreService(keys[sponsorshiptypes.StoreKey]),
 		appCodec,
 		sponsorshipkeeper.NewFeeGrantAdapter(app.FeeGrantKeeper),
+		app.BankKeeper,
 	)
 	app.SettlementKeeper = settlementkeeper.NewKeeper(
 		runtime.NewKVStoreService(keys[settlementtypes.StoreKey]),

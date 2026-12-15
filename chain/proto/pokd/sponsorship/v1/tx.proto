@@ -14,6 +14,7 @@ service Msg {
   rpc GrantSponsorship(MsgGrantSponsorship) returns (MsgGrantSponsorshipResponse);
   rpc RecordUsage(MsgRecordUsage) returns (MsgRecordUsageResponse);
   rpc RevokeSponsor(MsgRevokeSponsor) returns (MsgRevokeSponsorResponse);
+  rpc RevokeGrant(MsgRevokeGrant) returns (MsgRevokeGrantResponse);
 }
 
 message MsgRegisterSponsor {
@@ -55,3 +56,11 @@ message MsgRevokeSponsor {
   string sponsor_id = 2;
 }
 message MsgRevokeSponsorResponse {}
+
+message MsgRevokeGrant {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string sponsor_id = 2;
+  string grantee_address = 3;
+}
+message MsgRevokeGrantResponse {}

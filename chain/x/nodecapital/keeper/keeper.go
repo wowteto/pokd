@@ -22,11 +22,16 @@ type EconomicsKeeper interface {
 	GetProof(ctx sdk.Context, id string) (*economicstypes.ContributionProofRecord, bool, error)
 	IsProofConsumed(ctx sdk.Context, proofID string) (string, bool, error)
 	ConsumeProof(ctx sdk.Context, proofID, consumerID string) error
+	// SpendBudget debits a budget (audit R3-06).
+	SpendBudget(ctx sdk.Context, budgetID string, amount int64) (*economicstypes.BudgetRecord, error)
 }
 
 // SettlementKeeper is the subset of x/settlement used here.
 type SettlementKeeper interface {
 	GetSettlement(ctx sdk.Context, id string) (*settlementtypes.SettlementRecord, bool, error)
+	// ConsumeSettlement claims a settlement for exactly one obligation
+	// globally (audit R3-04).
+	ConsumeSettlement(ctx sdk.Context, settlementID, consumerRef string) error
 }
 
 // Keeper stores node-capital registry, orders, revenue and performance state.
@@ -246,6 +251,12 @@ func (k Keeper) InitGenesis(ctx sdk.Context, gs *types.GenesisState) error {
 	for _, r := range gs.Revenues {
 		if err := k.setRevenue(ctx, r); err != nil {
 			return err
+		}
+		// Rebuild settlement-use index (audit R3-10).
+		if r.SettlementId != "" {
+			if err := k.markSettlementUsed(ctx, r.SettlementId, r.RevenueId); err != nil {
+				return err
+			}
 		}
 	}
 	for _, p := range gs.Performances {

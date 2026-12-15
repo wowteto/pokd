@@ -31,6 +31,8 @@ func (gs *GenesisState) Validate() error {
 		seenP[p.ProviderId] = true
 	}
 	seenS := map[string]bool{}
+	seenHash := map[string]bool{}
+	seenRef := map[string]bool{}
 	for i, s := range gs.Settlements {
 		if err := s.Validate(); err != nil {
 			return fmt.Errorf("settlement: settlements[%d]: %w", i, err)
@@ -41,6 +43,21 @@ func (gs *GenesisState) Validate() error {
 		seenS[s.SettlementId] = true
 		if !seenP[s.ProviderId] {
 			return fmt.Errorf("settlement: settlements[%d]: unknown provider", i)
+		}
+		// Evidence uniqueness must survive export/import (audit R3-01/R3-10).
+		if len(s.ConfirmationHash) > 0 {
+			hk := string(s.ConfirmationHash)
+			if seenHash[hk] {
+				return fmt.Errorf("settlement: settlements[%d]: duplicate confirmation_hash", i)
+			}
+			seenHash[hk] = true
+		}
+		if s.ProviderRef != "" {
+			rk := s.ProviderId + "\x00" + s.ProviderRef
+			if seenRef[rk] {
+				return fmt.Errorf("settlement: settlements[%d]: duplicate provider_ref for provider", i)
+			}
+			seenRef[rk] = true
 		}
 	}
 	return nil

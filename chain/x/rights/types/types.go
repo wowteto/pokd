@@ -142,5 +142,19 @@ func (gs *GenesisState) Validate() error {
 		}
 		seenComp[c.AggregateId] = true
 	}
+	seenApproval := map[string]bool{}
+	for i, a := range gs.Approvals {
+		if a == nil || a.RightsId == "" || a.Approver == "" {
+			return fmt.Errorf("rights: approvals[%d] is invalid", i)
+		}
+		if !seenRights[a.RightsId] {
+			return fmt.Errorf("rights: approvals[%d]: unknown rights_id %q", i, a.RightsId)
+		}
+		key := fmt.Sprintf("%s\x00%d\x00%s", a.RightsId, a.RuleIndex, a.Approver)
+		if seenApproval[key] {
+			return fmt.Errorf("rights: approvals[%d]: duplicate approval", i)
+		}
+		seenApproval[key] = true
+	}
 	return nil
 }

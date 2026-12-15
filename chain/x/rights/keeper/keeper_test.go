@@ -67,6 +67,25 @@ func (m *mockSettlement) GetSettlement(_ sdk.Context, id string) (*settlementtyp
 	return r, ok, nil
 }
 
+func (m *mockSettlement) GetProvider(_ sdk.Context, id string) (*settlementtypes.ProviderRecord, bool, error) {
+	if id == "mock-bank" {
+		return &settlementtypes.ProviderRecord{ProviderId: "mock-bank", SignerAddress: authorityAddr, Status: "active", AdapterKind: "mock"}, true, nil
+	}
+	return nil, false, nil
+}
+
+func (m *mockSettlement) ConsumeSettlement(_ sdk.Context, id, consumerRef string) error {
+	r, ok := m.records[id]
+	if !ok {
+		return settlementtypes.ErrNotFound
+	}
+	if r.ConsumedBy != "" && r.ConsumedBy != consumerRef {
+		return settlementtypes.ErrState
+	}
+	r.ConsumedBy = consumerRef
+	return nil
+}
+
 func newMockIdentity() *mockIdentity {
 	return &mockIdentity{
 		issuers: map[string]map[string]bool{
@@ -297,8 +316,10 @@ func TestComposeRights(t *testing.T) {
 	id1 := issue(t, srv, ctx, addr(1), def1)
 	id2 := issue(t, srv, ctx, addr(1), def2)
 
+	// Composer must control every component's current holder (audit R3-13);
+	// addr(3) controls both holder1 and holder2 in the mock identity.
 	msg := &types.MsgComposeRights{
-		Signer: addr(1),
+		Signer: addr(3),
 		Components: []*types.CompositionComponent{
 			{RightsId: id1, Definition: def1, ObligationHash: []byte{1}, SettlementRef: "bank-a"},
 			{RightsId: id2, Definition: def2, ObligationHash: []byte{2}, SettlementRef: "bank-b"},
@@ -439,7 +460,9 @@ func TestSettleRightRequiresConfirmedSettlement(t *testing.T) {
 	require.NoError(t, err)
 
 	testSettlement.records["settle-ok"].RightsId = id
+	testSettlement.records["settle-ok"].PayeeRef = "did:pokd:holder1"
 	testSettlement.records["settle-pend"].RightsId = id
+	testSettlement.records["settle-pend"].PayeeRef = "did:pokd:holder1"
 
 	// Pending settlement cannot settle.
 	_, err = srv.SettleRight(srvContext(ctx), &types.MsgSettleRight{

@@ -36,9 +36,22 @@ message SettlementRecord {
   int64 created_at = 16;
   int64 updated_at = 17;
   int64 confirm_height = 18;
+  // consumed_by is the single obligation that claimed this settlement
+  // ("economics:reward:<id>", "nodecapital:revenue:<id>", "rights:<id>").
+  // Empty until first link/settle; a settled payment discharges exactly one
+  // obligation across all modules (audit R3-04).
+  string consumed_by = 19;
 }
 
 // Params are settlement module parameters.
 message Params {
   string authority = 1;
+  // paused is the emergency halt: when true, creating settlements and
+  // submitting confirmations are rejected. Disputes, failures and
+  // reconciliation remain available so in-flight obligations can be wound
+  // down. Only the authority may toggle this (MsgUpdateParams).
+  bool paused = 2;
+  // max_settlement_amount caps a single settlement amount (minor units of
+  // its currency). 0 means unlimited. Staged real-money limits ramp this.
+  int64 max_settlement_amount = 3;
 }

@@ -11,10 +11,19 @@ message Params {
   string authority = 1;
 }
 
+// ApprovalRecord marks one approver DID's approval of one rule for a right.
+// Approvals are anti-replay state and must survive export/import (R3-10).
+message ApprovalRecord {
+  string rights_id = 1;
+  uint32 rule_index = 2;
+  string approver = 3;
+}
+
 // GenesisState is the initial rights registry.
 message GenesisState {
   repeated RightsRecord rights = 1;
   repeated CompositionRecord compositions = 2;
   Params params = 3;
   repeated DelegationRecord delegations = 4;
+  repeated ApprovalRecord approvals = 5;
 }

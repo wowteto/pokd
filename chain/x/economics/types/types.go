@@ -74,6 +74,10 @@ var (
 	// ConsumedProofKeyPref marks contribution proofs already spent completing
 	// a service task (audit F-07: proofs are single-use).
 	ConsumedProofKeyPref = []byte{0x0B}
+	// ProofSourceKeyPref indexes PoMV-sourced proofs by their source
+	// (did|task|verifier pubkey) so one PoMV attestation mints at most one
+	// proof (audit R3-07).
+	ProofSourceKeyPref = []byte{0x0C}
 )
 
 // BadgeTypes are the recognized non-financial badge types.
@@ -123,6 +127,14 @@ func ProofKey(id string) []byte { return keyWithField(ProofKeyPref, id) }
 
 // ConsumedProofKey returns the store key marking a spent proof.
 func ConsumedProofKey(proofID string) []byte { return keyWithField(ConsumedProofKeyPref, proofID) }
+
+// ProofSourceKey returns the store key for a proof's PoMV source identity
+// (claimant DID, task id, verifier pubkey).
+func ProofSourceKey(did, taskID string, verifierPubkey []byte) []byte {
+	key := keyWithField(ProofSourceKeyPref, did)
+	key = keyWithField(key, taskID)
+	return append(key, verifierPubkey...)
+}
 
 // ProofByDidKey returns the store key for a did's proof index entry.
 func ProofByDidKey(did, proofID string) []byte {

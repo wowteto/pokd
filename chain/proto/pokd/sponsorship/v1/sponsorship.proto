@@ -25,6 +25,9 @@ message UsageRecord {
   uint64 epoch = 2;
   int64 spent_upokd = 3;
   uint64 tx_count = 4;
+  // tx_hashes of recorded usage events, retained so the idempotency index
+  // can be rebuilt after genesis export/import (audit R3-10).
+  repeated string tx_hashes = 5;
 }
 
 // Params are sponsorship module parameters.
