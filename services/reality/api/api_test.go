@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pokd/pokd/services/reality/adapters/anchor"
 	"github.com/pokd/pokd/services/reality/adapters/chain"
 	"github.com/pokd/pokd/services/reality/adapters/events"
 	"github.com/pokd/pokd/services/reality/adapters/payment"
@@ -574,6 +576,64 @@ func TestDemandMatchKinds(t *testing.T) {
 		map[string]any{"offer_id": offID}, didH("did:pokd:buyer9"))
 	if m2["kind"] != "requires_new_collection" {
 		t.Fatalf("mismatch kind %v", m2)
+	}
+}
+
+type errAnchor struct{}
+
+func (errAnchor) AnchorObject(ctx context.Context, intent domain.AnchorIntent) (*domain.AnchorRef, error) {
+	return nil, fmt.Errorf("chain unavailable (test double)")
+}
+
+func newEnvWithAnchor(t *testing.T, anch interface {
+	AnchorObject(context.Context, domain.AnchorIntent) (*domain.AnchorRef, error)
+}) *testEnv {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := app.NewService(
+		store.NewMemStore(),
+		payment.NewManualAdapter(map[string]string{"manual": "test-secret"}),
+		events.NewMemoryBus(),
+	)
+	svc.Anchor = anch
+	ts := httptest.NewServer(NewServer(svc).Handler())
+	t.Cleanup(ts.Close)
+	return &testEnv{t: t, srv: ts, priv: priv, pub: pub}
+}
+
+func TestAnchoringFakeAndFailure(t *testing.T) {
+	// Fake anchor: registration auto-anchors, explicit endpoint idempotent.
+	e := newEnvWithAnchor(t, anchor.NewFakeAnchor("fake-anchor-dev"))
+	seller := "did:pokd:seller1"
+	obj := e.mustObject(seller, "sha256:c1")
+	if obj["finality"] != "anchored" {
+		t.Fatalf("expected anchored finality, got %v", obj)
+	}
+	anch, _ := obj["anchor"].(map[string]any)
+	if anch == nil || anch["rights_id"] == nil || !strings.HasPrefix(fmt.Sprint(anch["rights_id"]), "per:right:") {
+		t.Fatalf("anchor ref missing: %v", obj["anchor"])
+	}
+	oid := obj["id"].(string)
+	code, again := e.req("POST", fmt.Sprintf("/api/v1/objects/%s/anchor", oid), map[string]any{}, didH(seller))
+	if code != 200 {
+		t.Fatalf("re-anchor %d %v", code, again)
+	}
+	anch2, _ := again["anchor"].(map[string]any)
+	if anch2["rights_id"] != anch["rights_id"] {
+		t.Fatalf("anchor not idempotent: %v vs %v", anch2, anch)
+	}
+
+	// Failing anchor: record honestly stays off-chain / non-final.
+	e2 := newEnvWithAnchor(t, errAnchor{})
+	obj2 := e2.mustObject(seller, "sha256:c2")
+	if obj2["finality"] != "off_chain_nonfinal" {
+		t.Fatalf("failed anchor must stay off-chain, got %v", obj2["finality"])
+	}
+	if code, _ := e2.req("POST", fmt.Sprintf("/api/v1/objects/%s/anchor", obj2["id"].(string)), map[string]any{}, didH(seller)); code != 400 {
+		t.Fatalf("anchor endpoint on failing chain: want 400 got %d", code)
 	}
 }
 

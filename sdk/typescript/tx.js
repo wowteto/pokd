@@ -93,12 +93,15 @@ function txBodyBytes(messages, memo = "", timeoutHeight = 0) {
 function authInfoBytes(publicKeyCompressed, sequence, gasLimit = 200000) {
   const pubKeyAny = anyBytes("/cosmos.crypto.secp256k1.PubKey", BER.bytesField(1, publicKeyCompressed));
   const modeInfo = BER.messageField(1, BER.varintField(1, 1)); // SIGN_MODE_DIRECT = 1
-  const signerInfo = concat([
+  const signerInfoParts = [
     BER.messageField(1, pubKeyAny),
     BER.messageField(2, modeInfo),
-    BER.varintField(3, sequence),
-  ]);
-  const fee = BER.varintField(3, gasLimit); // gas_limit only; zero fee on devnet/testnet
+  ];
+  // proto3 omits zero values; the server re-marshals AuthInfo, so an explicit
+  // sequence=0 would change the sign bytes. Omit it (matches SDK builders).
+  if (Number(sequence) !== 0) signerInfoParts.push(BER.varintField(3, sequence));
+  const signerInfo = concat(signerInfoParts);
+  const fee = BER.varintField(2, gasLimit); // Fee.gas_limit is field 2; zero fee on devnet/testnet
   return concat([BER.messageField(1, signerInfo), BER.messageField(2, fee)]);
 }
 
@@ -113,13 +116,18 @@ export async function signTx({ wallet, network, accountNumber, sequence, message
   assertSigningAllowed(network);
   const body = txBodyBytes(messages, memo, timeoutHeight);
   const authInfo = authInfoBytes(wallet.publicKey, sequence, gasLimit);
-  const signDoc = JSON.stringify({
-    bodyBytes: toBase64(body),
-    authInfoBytes: toBase64(authInfo),
-    chainId: network.chainId,
-    accountNumber: String(accountNumber),
-  });
-  const hash = await sha256(new TextEncoder().encode(signDoc));
+  // SDK v0.55 SIGN_MODE_DIRECT sign bytes are the BINARY protobuf SignDoc
+  // (txv1beta1.SignDoc.Marshal): body_bytes=1, auth_info_bytes=2,
+  // chain_id=3, account_number=4 (omitted when zero, proto3 rules).
+  // JSON sign docs do NOT verify against this SDK version.
+  const signDocParts = [
+    BER.bytesField(1, body),
+    BER.bytesField(2, authInfo),
+    BER.stringField(3, network.chainId),
+  ];
+  if (Number(accountNumber) !== 0) signDocParts.push(BER.varintField(4, accountNumber));
+  const signDoc = concat(signDocParts);
+  const hash = await sha256(signDoc);
   const signature = await signSHA256(wallet.privateKey, hash);
   const txRaw = concat([
     BER.bytesField(1, body),

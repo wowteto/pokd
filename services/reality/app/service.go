@@ -20,6 +20,7 @@ type Service struct {
 	Store    ports.Store
 	Chain    ports.ChainAdapter // optional; nil = off-chain mode
 	Payments ports.PaymentAdapter
+	Anchor   ports.Anchor   // optional; nil = records stay off-chain / non-final
 	Bus      ports.EventBus // optional; nil = publishing disabled
 	Now      func() time.Time
 }
@@ -209,7 +210,60 @@ func (s *Service) CreateObject(ctx context.Context, actor string, in *domain.Rea
 	}
 	s.audit(in.PublisherID, "object.create", in.ID, in.Category)
 	s.publish(domain.EventObjectCreated, in.PublisherID, in.ID, in.Category)
+	// Optional ecosystem anchoring: best-effort, never fails registration.
+	// On failure the record honestly remains off-chain / non-final.
+	if s.Anchor != nil {
+		_ = s.tryAnchor(ctx, in, actor)
+	}
 	return in, nil
+}
+
+// tryAnchor commits the object through the anchor port and downgrades/upgrades
+// the finality label to match reality: success = anchored with chain refs,
+// failure = unchanged off-chain record plus audit/event evidence.
+func (s *Service) tryAnchor(ctx context.Context, obj *domain.RealityObject, actor string) error {
+	if s.Anchor == nil {
+		return fmt.Errorf("%w: anchoring not configured", domain.ErrValidation)
+	}
+	intent := domain.AnchorIntent{
+		SubjectID:     obj.ID,
+		HolderDID:     obj.PublisherID,
+		ContentHash:   obj.ContentHash,
+		DataReference: obj.DataReference,
+		MediaType:     obj.MediaType,
+		Category:      obj.Category,
+	}
+	ref, err := s.Anchor.AnchorObject(ctx, intent)
+	if err != nil {
+		s.audit(actor, "object.anchor_failed", obj.ID, err.Error())
+		s.publish(domain.EventObjectAnchorFailed, actor, obj.ID, err.Error())
+		return err
+	}
+	obj.Anchor = ref
+	obj.Finality = domain.FinalityAnchored
+	obj.UpdatedAt = s.now()
+	if perr := s.Store.Put(domain.KindObjects, obj.ID, obj); perr != nil {
+		return perr
+	}
+	s.audit(actor, "object.anchor", obj.ID, ref.RightsID)
+	s.publish(domain.EventObjectAnchored, actor, obj.ID, ref.RightsID)
+	return nil
+}
+
+// AnchorObject anchors a previously registered object (idempotent: an already
+// anchored object is returned unchanged).
+func (s *Service) AnchorObject(ctx context.Context, actor, objectID string) (*domain.RealityObject, error) {
+	obj, err := s.GetObject(objectID)
+	if err != nil {
+		return nil, err
+	}
+	if obj.Anchor != nil && obj.Finality == domain.FinalityAnchored {
+		return obj, nil
+	}
+	if err := s.tryAnchor(ctx, obj, actor); err != nil {
+		return nil, err
+	}
+	return obj, nil
 }
 
 type ObjectFilter struct {

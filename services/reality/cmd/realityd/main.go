@@ -19,6 +19,7 @@ import (
 
 	_ "github.com/lib/pq" // PostgreSQL driver
 
+	"github.com/pokd/pokd/services/reality/adapters/anchor"
 	"github.com/pokd/pokd/services/reality/adapters/chain"
 	"github.com/pokd/pokd/services/reality/adapters/events"
 	"github.com/pokd/pokd/services/reality/adapters/payment"
@@ -37,6 +38,11 @@ func main() {
 	fakeChain := flag.Bool("fake-chain", false, "use in-memory fake chain adapter (dev/tests only)")
 	token := flag.String("token", "", "optional shared API token (X-POKD-Token)")
 	secretsFlag := flag.String("provider-secrets", "", "comma list provider=secret for webhook HMAC")
+	anchorKind := flag.String("anchor", "off", "anchor adapter: off|fake|cosmos (real PKD chain PER anchoring)")
+	anchorKey := flag.String("anchor-key", "", "anchor account secp256k1 private key hex (anchor=cosmos)")
+	anchorIssuer := flag.String("anchor-issuer-did", "did:pokd:reality-anchor", "issuer DID for anchored PER definitions")
+	anchorJurisdiction := flag.String("anchor-jurisdiction", "CH", "issuer jurisdiction ISO alpha-2")
+	anchorDebugTx := flag.String("anchor-debug-txfile", "", "dev diagnostics: write last broadcast tx hex to this file")
 	flag.Parse()
 
 	// --- store adapter ---
@@ -99,6 +105,34 @@ func main() {
 		chainName = "fake (dev only)"
 	}
 
+	// --- anchor adapter (optional ecosystem dependency) ---
+	anchorName := "off"
+	switch *anchorKind {
+	case "off":
+	case "fake":
+		svc.Anchor = anchor.NewFakeAnchor("fake-anchor-dev")
+		anchorName = "fake(dev)"
+	case "cosmos":
+		if *anchorKey == "" {
+			log.Fatal("-anchor-key required for anchor=cosmos")
+		}
+		ca := &anchor.CosmosAnchor{
+			RPCURL: *rpcURL, IssuerDID: *anchorIssuer,
+			Jurisdiction: *anchorJurisdiction, PrivKeyHex: *anchorKey,
+			DebugTxFile: *anchorDebugTx,
+		}
+		if *rpcURL == "" {
+			log.Fatal("-rpc required for anchor=cosmos")
+		}
+		if addr, err := ca.SignerAddress(); err == nil {
+			log.Printf("anchor signer address: %s issuer: %s", addr, *anchorIssuer)
+		}
+		svc.Anchor = ca
+		anchorName = "cosmos"
+	default:
+		log.Fatalf("unknown -anchor %q", *anchorKind)
+	}
+
 	// --- transport ---
 	srv := api.NewServer(svc)
 	srv.Config.Token = *token
@@ -111,7 +145,7 @@ func main() {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	log.Printf("pokd-reality listening on %s | store=%s chain=%s payment=manual-hmac bus=memory profile=D(no EVM)",
-		*listen, *storeKind, chainName)
+	log.Printf("pokd-reality listening on %s | store=%s chain=%s payment=manual-hmac bus=memory anchor=%s profile=D(no EVM)",
+		*listen, *storeKind, chainName, anchorName)
 	log.Fatal(httpSrv.ListenAndServe())
 }

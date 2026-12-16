@@ -7,6 +7,8 @@ import "time"
 // subscribe independently — producers never call consumers directly.
 const (
 	EventObjectCreated       = "object.created"
+	EventObjectAnchored      = "object.anchored"
+	EventObjectAnchorFailed  = "object.anchor_failed"
 	EventObjectPublished     = "object.published"
 	EventObjectSuperseded    = "object.superseded"
 	EventOfferCreated        = "offer.created"

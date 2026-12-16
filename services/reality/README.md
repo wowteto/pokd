@@ -38,6 +38,32 @@ import inspection in the Phase 2 decoupling pass. New ecosystem members
 the in-memory bus for dev inspection) — never reach into stores or call
 producers directly. Publishers never call consumers.
 
+## Chain anchoring (`adapters/anchor`)
+
+Optional ecosystem adapter behind `ports.Anchor`. No anchor configured →
+records stay `off-chain / non-final`. With an anchor, object registration
+auto-anchors (best-effort: failure leaves the record off-chain with an
+`object.anchor_failed` audit/event) and `POST /api/v1/objects/{id}/anchor`
+anchors idempotently on demand.
+
+- `-anchor off|fake|cosmos` — fake is deterministic dev-only; cosmos issues
+  real PER rights (`x/rights` MsgIssueRight, PER-Core/PER-N `contribution`
+  definitions built in `adapters/anchor/definition.go`).
+- `-anchor cosmos` requires `-rpc`, `-anchor-key` (secp256k1 hex),
+  `-anchor-issuer-did`. The issuer DID must be registered in `x/identity`
+  with the anchor account as controller and active for `core` (genesis-seeded
+  on devnets; `EnsureIssuer` best-effort registers when the anchor account
+  is the identity authority).
+- Signing uses the SDK's own `client/tx` stack (`SignWithPrivKey`,
+  app-identical interface registry) — SDK v0.55 DIRECT sign bytes are the
+  binary protobuf SignDoc; hand-rolled JSON sign docs do not verify.
+  Zero-fee txs (gas limit only) require min-gas-prices=0 chain config.
+- Live-verified 2026-12-16 on an isolated 4-validator devnet (ports 27657+):
+  auto-anchor at height 42; TS SDK `queryRightsByHolder` independently
+  returned both rights (`issued`, `core`, `contribution`).
+- `-anchor-debug-txfile <path>` writes hex of the last broadcast tx (dev
+  diagnostics; treat as sensitive while debugging).
+
 ## Isolation
 
 Default listen `127.0.0.1:8090` — deliberately separate from the original

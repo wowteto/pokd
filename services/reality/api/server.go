@@ -62,6 +62,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/objects/{id}", s.getObject)
 	mux.HandleFunc("POST /api/v1/objects/{id}/versions", s.mutate(s.createObjectVersion))
 	mux.HandleFunc("POST /api/v1/objects/{id}/publish", s.mutate(s.publishObject))
+	mux.HandleFunc("POST /api/v1/objects/{id}/anchor", s.mutate(s.anchorObject))
 	mux.HandleFunc("GET /api/v1/objects/{id}/offers", s.listObjectOffers)
 
 	mux.HandleFunc("POST /api/v1/offers", s.mutate(s.createOffer))

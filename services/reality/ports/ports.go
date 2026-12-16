@@ -52,6 +52,15 @@ type PaymentAdapter interface {
 	VerifyReceipt(ctx context.Context, orderID string) (*domain.Order, error)
 }
 
+// Anchor is the chain-anchoring port: it commits a reality record intent to
+// the existing POKD chain (PER issuance via x/rights) and returns the anchor
+// reference. Implementations: adapters/anchor (Cosmos real, Fake for dev).
+// Anchoring is optional ecosystem behavior — app.Service works without it,
+// leaving records labelled off-chain / non-final.
+type Anchor interface {
+	AnchorObject(ctx context.Context, intent domain.AnchorIntent) (*domain.AnchorRef, error)
+}
+
 // EventBus is the ecosystem event port. Producers (application services)
 // publish; independent consumers (indexer projections, graph, notifications,
 // MCP gateway, analytics) subscribe. Publishers never call consumers directly.

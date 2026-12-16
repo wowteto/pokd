@@ -19,10 +19,13 @@ test("signTx builds parseable TxRaw with signature", async () => {
     }],
     memo: "test tx",
   });
-  const doc = JSON.parse(signDoc);
-  assert.equal(doc.chainId, "pokd-localnet-1");
-  assert.equal(doc.accountNumber, "7");
-  assert.ok(doc.bodyBytes.length > 0 && doc.authInfoBytes.length > 0);
+  // SignDoc is binary protobuf (SDK v0.55 DirectSignBytes), not JSON:
+  // field 3 = chain_id, field 4 = account_number varint.
+  const docFields = parseProtoFields(signDoc);
+  const dec = (entry) => new TextDecoder().decode(entry.bytes);
+  assert.equal(dec(docFields.get(3)[0]), "pokd-localnet-1");
+  assert.equal(Number(docFields.get(4)[0].varint), 7);
+  assert.ok(docFields.get(1)[0].bytes.length > 0 && docFields.get(2)[0].bytes.length > 0);
 
   const raw = Buffer.from(txBytesBase64, "base64");
   const fields = parseProtoFields(raw);

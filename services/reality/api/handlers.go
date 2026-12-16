@@ -92,6 +92,15 @@ func (s *Server) publishObject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (s *Server) anchorObject(w http.ResponseWriter, r *http.Request) {
+	out, err := s.App.AnchorObject(r.Context(), actorID(r), r.PathValue("id"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (s *Server) listObjectOffers(w http.ResponseWriter, r *http.Request) {
 	out, err := s.App.ListObjectOffers(r.Context(), r.PathValue("id"))
 	if err != nil {
