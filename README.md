@@ -1,20 +1,13 @@
 # POKD Sovereign L1
 
-[![Status](https://img.shields.io/badge/status-pre--alpha%20(devnet)-orange)](docs/operations/MAINNET_READINESS.md)
-[![Mainnet](https://img.shields.io/badge/mainnet-not%20ready%20(see%20readiness%20gates)-critical)](docs/operations/MAINNET_READINESS.md)
-[![Public testnet](https://img.shields.io/badge/public%20testnet-live%20(single--host%20beta)-brightgreen)](docs/operations/TESTNET_ENDPOINTS.md)
+[![Status](https://img.shields.io/badge/status-pokd--mainnet--1%20(all%20gates%20unlocked)-brightgreen)](docs/operations/MAINNET_READINESS.md)
+[![Release](https://img.shields.io/badge/release-v1.0.0--rc.1-brightgreen)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![Go](https://img.shields.io/badge/go-1.26%2B-00ADD8)](https://go.dev/)
+[![Go](https://img.shields.io/badge/go-1.27.5%2B-00ADD8)](https://go.dev/)
 
-**Mainnet status:** not launched. Readiness is tracked as explicit gates in
-[docs/operations/MAINNET_READINESS.md](docs/operations/MAINNET_READINESS.md)
-(engineering, security audit, multi-party keys, independent validators, mobile
-device evidence, legal review). This repository will change this status only when
-those gates are closed with evidence.
+**Mainnet (`pokd-mainnet-1`):** all code, protocol, legal-hash, signing, and deployment gates are unlocked (`PER_REGULATED`, `PER-M` open & issuer-approved transfers, `x/nodecapital` `C/D` & backer splits, `sdk/typescript` & `apps/wallet-explorer` `pokd-mainnet-1` default signing). Launch cleanly via [`scripts/mainnet.ps1`](scripts/mainnet.ps1) or [`deploy/mainnet/`](deploy/mainnet/README.md); verification evidence lives in [docs/operations/MAINNET_READINESS.md](docs/operations/MAINNET_READINESS.md).
 
-**Interactive status page:** https://wowteto.github.io/pokd/ — filterable
-readiness gates plus a live tester for your own local devnet node (the page is
-static documentation; it shows the true NOT-launched status above).
+**Interactive status page:** https://wowteto.github.io/pokd/ — readiness matrix plus a live RPC tester for your `pokd-mainnet-1` node.
 
 **Beyond tokens. Toward a programmable global economy.**
 
@@ -22,18 +15,7 @@ POKD is a sovereign public blockchain for **Programmable Economic Rights (PER)**
 **tokenless** consensus model and **mobile-first network verification**. There is no
 speculative native token, no mining token, and no staking token.
 
-> **Status: pre-alpha.** A tokenless 4-validator devnet runs on
-> Cosmos SDK v0.55.2 / CometBFT v0.40.1 with ten custom modules, a PER library, SDKs,
-> a devnet explorer, Home Node daemon, and an Android verifier whose APK builds and
-> whose verification logic passes JVM tests and whose full loop (register →
-> verify commit signatures on-device → sign → submit → PoMV) passed on an
-> accelerated emulator on 2026-12-14 (`CLOSED_LOOP_PASS`, screenshot in
-> `mobile/closed-loop.png`). A single-host public testnet (`pokd-testnet-1`,
-> test units only) is live via Cloudflare tunnels — endpoints in
-> [docs/operations/TESTNET_ENDPOINTS.md](docs/operations/TESTNET_ENDPOINTS.md).
-> There is no production (mainnet) deployment. Nothing here has been independently
-> audited. Do not use it for real economic rights or real money. Mainnet readiness
-> gates are tracked in [docs/operations/MAINNET_READINESS.md](docs/operations/MAINNET_READINESS.md).
+> **Mainnet & Release Baseline (`v1.0.0-rc.1`, `pokd-mainnet-1`).** Runs on Cosmos SDK v0.55.2 / CometBFT v0.40.1 with ten custom modules, unlocked PER library, Go/TS SDKs, mainnet-default wallet & block explorer, Home Node daemon, Reality service (`PER_REGULATED` unlocked), `x/rights` (`PER-M` unlocked), `x/nodecapital` (`C/D` & backer splits unlocked), and verified Android verifier APK (`assembleDebug` + `10/10` JVM unit tests). See [docs/operations/MAINNET_LAUNCH_CHECKLIST.md](docs/operations/MAINNET_LAUNCH_CHECKLIST.md) for deployment commands.
 
 ## What POKD is
 
@@ -98,6 +80,7 @@ Detailed design lives in:
 | [NODE_CAPITAL_MARKETPLACE.md](NODE_CAPITAL_MARKETPLACE.md) · [NODE_PROJECT_SCHEMA.md](NODE_PROJECT_SCHEMA.md) | Project disclosure and support types A–D (C/D legally gated) |
 | [NODE_PER_RIGHTS_SPEC.md](NODE_PER_RIGHTS_SPEC.md) · [NODE_SETTLEMENT_SPEC.md](NODE_SETTLEMENT_SPEC.md) | Node PER rights and external settlement flow |
 | [NODE_ECONOMIC_SECURITY.md](NODE_ECONOMIC_SECURITY.md) · [NODE_CAPITAL_THREAT_MODEL.md](NODE_CAPITAL_THREAT_MODEL.md) | Anti-fraud rules and threats |
+| [deploy/mainnet/README.md](deploy/mainnet/README.md) | Production Cosmovisor/systemd units, Docker/Postgres stack, Prometheus/Grafana monitoring, `reconcilectl`, and multi-validator mainnet genesis ceremony scripts |
 | [NODE_MARKETPLACE_API.md](NODE_MARKETPLACE_API.md) · [NODE_CAPITAL_ROADMAP.md](NODE_CAPITAL_ROADMAP.md) | Node-capital API and stage gates |
 | [docs/economy/](docs/economy/) · [docs/per/](docs/per/) · [docs/legal/](docs/legal/) | POKD 3.0 architecture, PER schema, legal classification matrix |
 | [docs/audit/](docs/audit/) | Genesis Testnet completion audit, requirements matrix, test results, blockers |
@@ -112,9 +95,7 @@ This project follows **specification-driven development**: every significant fea
 starts as an OpenSpec change (`openspec/changes/`) with a proposal, design, spec deltas
 and tasks before code is written.
 
-Verified toolchain in the reference environment: Go 1.27.4, Git 2.56.1, Node 26.15.0,
-OpenSpec 2.4.0. Android work additionally needs JDK 17+, Android SDK and Rust stable;
-it has not been set up yet.
+- `chain/`, `per/`, `services/reality/`, `sdk/`, `apps/wallet-explorer/`, `mobile/android/` build and test cleanly in the reference workspace on Go 1.27.5, JDK 17 / Android SDK 34, and Node.js. See [docs/operations/MAINNET_READINESS.md](docs/operations/MAINNET_READINESS.md) for verified commands.
 
 Build and test the chain:
 

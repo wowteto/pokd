@@ -120,7 +120,24 @@ func (k Keeper) GetDelegation(ctx sdk.Context, id string) (*types.DelegationReco
 }
 
 func (k Keeper) setDelegation(ctx sdk.Context, d *types.DelegationRecord) error {
-	return k.put(ctx, types.DelegationKey(d.DelegationId), d)
+	if err := k.put(ctx, types.DelegationKey(d.DelegationId), d); err != nil {
+		return err
+	}
+	if d.ParentDelegationId != "" {
+		return k.storeService.OpenKVStore(ctx).Set(
+			types.ChildDelegationKey(d.ParentDelegationId, d.DelegationId), []byte(d.DelegationId))
+	}
+	return nil
+}
+
+// GetChildDelegationIDs returns the direct child delegation ids indexed under parentID.
+func (k Keeper) GetChildDelegationIDs(ctx sdk.Context, parentID string) ([]string, error) {
+	var ids []string
+	err := k.iterate(ctx, types.ChildDelegationPrefix(parentID), func(bz []byte) error {
+		ids = append(ids, string(bz))
+		return nil
+	})
+	return ids, err
 }
 
 // GetApproval returns an approval by id.

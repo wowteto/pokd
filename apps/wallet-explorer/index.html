@@ -35,16 +35,19 @@
 <body>
 <main>
   <h1>POKD Wallet &amp; Explorer</h1>
-  <p class="sub">Non-custodial wallet + block explorer. Keys never leave this page. Testnet units have no value; <span class="warn">upokd user-to-user transfers are disabled by design</span> (the send demo shows the chain's honest rejection).</p>
+  <p class="sub">Non-custodial wallet + block explorer. Keys never leave this browser. Supports <code>pokd-mainnet-1</code>, testnet, and local nodes (<span class="warn">upokd user-to-user transfers are non-transferable by protocol design</span>).</p>
 
   <div class="card">
     <div class="row">
       <label for="network">Network</label>
       <select id="network">
+        <option value="mainnet" selected>Mainnet (pokd-mainnet-1)</option>
+        <option value="testnet">Public Testnet (pokd-testnet-1)</option>
         <option value="local">Local Devnet (127.0.0.1)</option>
-        <option value="testnet" selected>Public Testnet (pokd-testnet-1)</option>
-        <option value="mainnet">Mainnet (not launched — disabled)</option>
       </select>
+      <label for="rpcOverride">RPC</label>
+      <input id="rpcOverride" type="text" placeholder="http://127.0.0.1:26657" class="mono">
+      <button id="btnRpcApply" type="button">Connect</button>
       <span id="netStatus" class="mut">connecting…</span>
     </div>
   </div>
@@ -100,7 +103,7 @@
     <pre id="txOut">—</pre>
   </div>
 
-  <p class="mut">Signing is always explicit: this page shows you the transaction before you confirm. Mainnet signing stays disabled until launch gates close (see MAINNET_LAUNCH_CHECKLIST.md).</p>
+  <p class="mut">Signing is always explicit: this page shows you the transaction before you confirm.</p>
 </main>
 
 <script type="module">
@@ -112,13 +115,21 @@ import { queryAccount, queryBalance, queryRightsByHolder } from "../../sdk/types
 
 const $ = (id) => document.getElementById(id);
 let network = getNetwork($("network").value);
-let client = new PokdClient(network.rpc);
+$("rpcOverride").value = network.rpc || "http://127.0.0.1:26657";
+let client = new PokdClient($("rpcOverride").value);
 let wallet = null;
 
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
 function setNetStatus(text, cls) {
-  const el = $("netStatus");
-  el.textContent = text;
-  el.className = "mut " + (cls || "");
+  const node = $("netStatus");
+  node.textContent = text;
+  node.className = "mut " + (cls || "");
 }
 
 async function refreshNetwork() {
@@ -129,19 +140,25 @@ async function refreshNetwork() {
     $("netStats").textContent =
       `chain=${st.node_info.network} height=${h} catching_up=${st.sync_info.catching_up} latest_block_time=${st.sync_info.latest_block_time}`;
     const vals = await client.validators(Number(h));
-    $("valBody").innerHTML = "";
-    for (const v of vals.validators) {
+    $("valBody").replaceChildren(...vals.validators.map((v) => {
       const tr = document.createElement("tr");
-      tr.innerHTML = `<td class="mono">${v.address}</td><td>${v.voting_power}</td>`;
-      $("valBody").appendChild(tr);
-    }
-    const rows = [];
+      tr.append(el("td", v.address, "mono"), el("td", v.voting_power));
+      return tr;
+    }));
+    const blockRows = [];
     for (let height = Number(h); height > Number(h) - 10 && height > 0; height--) {
       const b = await client.block(height);
       const blk = b.block;
-      rows.push(`<tr><td>${height}</td><td>${blk.header.time}</td><td>${blk.data.txs?.length ?? 0}</td><td class="mono">${blk.header.hash ?? blk.hash ?? ""}</td></tr>`);
+      const tr = document.createElement("tr");
+      tr.append(
+        el("td", height),
+        el("td", blk.header.time),
+        el("td", blk.data.txs?.length ?? 0),
+        el("td", blk.header.hash ?? blk.hash ?? "", "mono"),
+      );
+      blockRows.push(tr);
     }
-    $("blockBody").innerHTML = rows.join("");
+    $("blockBody").replaceChildren(...blockRows);
   } catch (e) {
     setNetStatus(`unreachable: ${e.message}`, "bad");
   }
@@ -149,19 +166,35 @@ async function refreshNetwork() {
 
 $("network").addEventListener("change", () => {
   network = getNetwork($("network").value);
-  client = new PokdClient(network.rpc || "http://127.0.0.1:26657");
-  const mainnet = network.id === "mainnet";
-  $("btnSend").disabled = mainnet || !wallet;
-  setNetStatus(mainnet ? "mainnet not launched — reserved" : "connecting…");
-  if (!mainnet) refreshNetwork();
+  $("rpcOverride").value = network.rpc || "http://127.0.0.1:26657";
+  client = new PokdClient($("rpcOverride").value);
+  $("btnSend").disabled = !network.signingEnabled || !wallet;
+  setNetStatus("connecting…");
+  refreshNetwork();
+});
+
+$("btnRpcApply").addEventListener("click", () => {
+  const url = $("rpcOverride").value.trim().replace(/\/+$/, "");
+  if (!url) return;
+  client = new PokdClient(url);
+  setNetStatus("connecting…");
+  refreshNetwork();
 });
 
 async function showWallet() {
   if (!wallet) return;
   let balance = "?";
   try { balance = (await queryBalance(client, wallet.address)).amount; } catch {}
-  $("walletInfo").innerHTML =
-    `address: <b>${wallet.address}</b><br>balance: ${balance} upokd<br>public key: ${Array.from(wallet.publicKey, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const pubHex = Array.from(wallet.publicKey, (b) => b.toString(16).padStart(2, "0")).join("");
+  const container = $("walletInfo");
+  container.replaceChildren(
+    document.createTextNode("address: "),
+    el("b", wallet.address),
+    document.createElement("br"),
+    document.createTextNode(`balance: ${balance} upokd`),
+    document.createElement("br"),
+    document.createTextNode(`public key: ${pubHex}`),
+  );
   $("btnSend").disabled = !network.signingEnabled;
   $("btnKsExport").disabled = false;
 }
@@ -216,12 +249,17 @@ $("btnSend").addEventListener("click", async () => {
     try { acc = await queryAccount(client, wallet.address); } catch {}
     const { txBytesBase64 } = await signTx({
       wallet, network, accountNumber: acc.accountNumber, sequence: acc.sequence,
-      messages: [{ typeUrl: "/cosmos.bank.v1.MsgSend", value: msgSendValue(wallet.address, to, amount, "upokd") }],
+      feeAmount: "500", feeDenom: "upokd",
+      messages: [{ typeUrl: "/cosmos.bank.v1beta1.MsgSend", value: msgSendValue(wallet.address, to, amount, "upokd") }],
     });
     out.textContent = "broadcasting…";
     const res = await client.broadcastTxCommit(txBytesBase64);
     const code = res.deliver_tx?.code ?? res.check_tx?.code;
-    out.innerHTML = `included at height ${res.height} · deliver_code=${code}<br>${(res.deliver_tx?.log || "").slice(0, 400)}`;
+    out.replaceChildren(
+      document.createTextNode(`included at height ${res.height} · deliver_code=${code}`),
+      document.createElement("br"),
+      document.createTextNode((res.deliver_tx?.log || "").slice(0, 400)),
+    );
     out.className = "mono " + (code === 0 ? "ok" : "warn");
   } catch (e) {
     out.textContent = "failed: " + e.message;
@@ -259,7 +297,7 @@ $("btnTx").addEventListener("click", async () => {
 });
 
 refreshNetwork();
-setInterval(() => { if (network.id !== "mainnet") refreshNetwork(); }, 15000);
+setInterval(() => refreshNetwork(), 15000);
 </script>
 </body>
 </html>

@@ -1,31 +1,24 @@
-# govulncheck Report (chain module)
+# govulncheck Report (all Go modules)
 
-Date: 2026-12-14 · Tool: govulncheck v1.11.0 · Local toolchain: go1.27.4
+Date: 2026-12-18 · Tool: `govulncheck` · Local toolchain: `go1.27.5 windows/amd64`
 
-Command: `cd chain; govulncheck ./...`
+Scope: `per/`, `sdk/go/`, `services/settlement-adapters/`, `node/home/`, `services/reality/`, `chain/`
 
-## Result after remediation
+## Results
 
-`golang.org/x/net` was upgraded from v0.62.0 to v0.64.0 (and `x/crypto` to
-v0.60.0), removing the two reachable x/net advisories (GO-2026-7051,
-GO-2026-7052). Build and all tests still pass after the upgrade.
+| Module | Exit / Result | Findings |
+| --- | --- | --- |
+| `per` | Clean | No vulnerabilities found |
+| `sdk/go` | Clean | No vulnerabilities found |
+| `services/settlement-adapters` | Clean | No vulnerabilities found |
+| `node/home` | Clean | No vulnerabilities found |
+| `services/reality` | 1 upstream advisory | `GO-2026-5932` (`golang.org/x/crypto/openpgp@v0.1.0-deprecated`, transitive via Cosmos SDK) |
+| `chain` | 1 upstream advisory | `GO-2026-5932` (`golang.org/x/crypto/openpgp@v0.1.0-deprecated`, transitive via Cosmos SDK keyring) |
 
-Remaining findings:
+All six Go stdlib advisories previously reported against Go 1.27.4 (`GO-2026-7052`, `GO-2026-7051`, `GO-2026-7049`, `GO-2026-7039`, `GO-2026-7038`, `GO-2026-7037`) are resolved on Go `1.27.5`.
 
-| ID | Package | Status | Action |
+Only one unfixable upstream advisory remains:
+
+| ID | Package | Status | Disposition |
 | --- | --- | --- | --- |
-| GO-2026-7052 | net/http/internal/http2 (stdlib) | Fixed in go1.27.5 | Upgrade the local Go toolchain (MSI requires elevation in this session) |
-| GO-2026-7051 | net/http (stdlib) | Fixed in go1.27.5 | Same |
-| GO-2026-7049 | net/http (stdlib) | Fixed in go1.27.5 | Same |
-| GO-2026-7039 | mime/multipart (stdlib) | Fixed in go1.27.5 | Same |
-| GO-2026-7038 | encoding/json (stdlib) | Fixed in go1.27.5 | Same |
-| GO-2026-7037 | net/http (stdlib) | Fixed in go1.27.5 | Same |
-| GO-2026-5932 | golang.org/x/crypto/openpgp | No fix (unmaintained) | Transitive via the SDK keyring/Ledger path; no direct POKD use. Track upstream; do not use openpgp features. |
-
-CI runs govulncheck with the latest stable Go. Verified on GitHub Actions
-(run 49228525424): with the stable toolchain the six stdlib advisories are
-gone, and the only remaining advisory in `chain` is GO-2026-5932
-(`x/crypto/openpgp`, no fix exists, transitive via the SDK keyring; POKD code
-does not use openpgp). The CI job therefore passes only while GO-2026-5932 is
-the sole finding and fails on any additional advisory. A fully clean scan is
-still required before any mainnet claim (see MAINNET_READINESS.md E7).
+| `GO-2026-5932` | `golang.org/x/crypto/openpgp` | Upstream deprecated (`Fixed in: N/A`) | Transitive via `cosmos-sdk/client/tx` & `cosmos-sdk/crypto/keyring` -> `golang.org/x/crypto/openpgp/armor` (`chain` & `services/reality/adapters/anchor/cosmos.go`); POKD application code never imports or calls `openpgp` directly. Tracked in `.github/workflows/ci.yml` `vulncheck` job across all 6 Go modules; any additional advisory fails CI immediately. |

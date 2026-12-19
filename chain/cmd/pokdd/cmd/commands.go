@@ -39,9 +39,10 @@ func initAppConfig() (string, any) {
 	}
 
 	srvCfg := serverconfig.DefaultConfig()
-	// Zero base fee: POKD has no fee market and no native asset. Anti-spam is
-	// provided by quotas and rate limits in later changes.
-	srvCfg.MinGasPrices = "0upokd"
+	// Mainnet anti-spam gas-credit floor: non-zero fee paid from non-transferable
+	// upokd credits or sponsor x/feegrant allowances. Devnets may explicitly
+	// override via --minimum-gas-prices=0upokd.
+	srvCfg.MinGasPrices = "0.0025upokd"
 
 	return serverconfig.DefaultConfigTemplate, &CustomAppConfig{Config: *srvCfg}
 }

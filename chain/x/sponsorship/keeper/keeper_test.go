@@ -57,8 +57,7 @@ func (m *mockFeeGrant) ListAllowances(_ context.Context, granter sdk.AccAddress,
 		}
 		info := keeper.GrantInfo{GranteeAddress: parts[1]}
 		if ba, ok := allowance.(*feegranttypes.BasicAllowance); ok && ba.SpendLimit != nil {
-			_, coin := ba.SpendLimit.Find("upokd")
-			if coin.Amount.IsInt64() {
+			if found, coin := ba.SpendLimit.Find("upokd"); found && !coin.Amount.IsNil() && coin.Amount.IsInt64() {
 				info.SpendLimitUpokd = coin.Amount.Int64()
 			}
 			if ba.Expiration != nil {

@@ -3,6 +3,7 @@ syntax = "proto3";
 package pokd.agent.v1;
 
 import "cosmos/msg/v1/msg.proto";
+import "pokd/agent/v1/agent.proto";
 
 option go_package = "github.com/pokd/pokd/chain/x/agent/types";
 
@@ -16,6 +17,8 @@ service Msg {
   rpc RequestApproval(MsgRequestApproval) returns (MsgRequestApprovalResponse);
   rpc DecideApproval(MsgDecideApproval) returns (MsgDecideApprovalResponse);
   rpc ExecuteAction(MsgExecuteAction) returns (MsgExecuteActionResponse);
+  rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
+  rpc RotateAuthority(MsgRotateAuthority) returns (MsgRotateAuthorityResponse);
 }
 
 message MsgRegisterAgent {
@@ -80,3 +83,18 @@ message MsgExecuteAction {
   int64 amount = 6;
 }
 message MsgExecuteActionResponse {}
+
+message MsgUpdateParams {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  Params params = 2;
+}
+message MsgUpdateParamsResponse {}
+
+message MsgRotateAuthority {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string new_authority = 2;
+  string confirm_new_authority = 3;
+}
+message MsgRotateAuthorityResponse {}

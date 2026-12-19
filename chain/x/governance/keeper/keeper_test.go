@@ -90,6 +90,15 @@ func (m *mockAuthority) RotateConsensusKey(_ sdk.Context, msg *authoritytypes.Ms
 	return nil
 }
 
+func (m *mockAuthority) UpdateParams(_ sdk.Context, msg *authoritytypes.MsgUpdateParams) error {
+	if msg.Authority != m.authority {
+		return authoritytypes.ErrUnauthorized
+	}
+	m.authority = msg.Params.Authority
+	m.calls = append(m.calls, authorityCall{kind: "update_params", operator: msg.Params.Authority})
+	return nil
+}
+
 func member(did, addr, body string) *types.MemberRecord {
 	return &types.MemberRecord{
 		Did: did, BodyId: body, ControllerAddress: addr,

@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.0-rc.1] - 2026-12-18
+
+### Added & Hardened (Mainnet Engineering Release Candidate)
+
+- **Upgradeability & Consensus Export (`chain/app/`, `chain/cmd/pokdd/`)**: Wired `x/upgrade` (`PreBlocker`, store loaders, version map persistence), live CometBFT validator export in `ExportAppStateAndValidators`, and non-zero default minimum gas prices (`0.0025upokd`).
+- **Module Authorization, Rotation & Rollback (`chain/x/*`)**: Added explicit `MsgRotateAuthority` (`new_authority == confirm_new_authority`) and `Query/Params` across all 10 modules while preventing silent authority overrides in `MsgUpdateParams`; added `x/identity` payment-address binding (`MsgBindPaymentAddress` + `Query/PartyByPaymentAddress`); enforced action mandates, voter snapshots, and emergency rollback on expiration/rejection in `x/governance`.
+- **Settlement & Economics Hardening**: Enforced `IsPaused` across settlement/economics/nodecapital/rights settlement flows; verified party identity binding (`MatchesPartyRef`) on payees & payers; added exact ERC-20 `Transfer` event log + confirmation verification in `services/settlement-adapters/evm.go` and pinned-contract checks in `mobilegw`.
+- **Scalability & Replay Resistance**: Fixed `x/sponsorship` account-level budget reservation accounting & `x/feegrant` delta sync; hardened `x/verification` (reject conflicting 1-1 dispute ties, monotonic verifier nonces, 256-block rolling hash window, indexed `EndBlock` task expiry) and `x/agent` (dynamic `x/identity.IsController`, ancestor expiration checks, `O(children)` cascade revocation).
+- **Daemons, Reality, SDKs & Frontends**: Added durable atomic state + `txMu` serialization + non-blocking `/tasks/next` + strict webhook mode to `mobilegw`; added reconnect backoff, bounded async per-subscription queues, and redirect-disabled `http.Client` to `evtwebhook`; failed closed on non-loopback `pokd-home` and `realityd` startup without auth keys; eliminated `HumanApproved` bypass, cross-offer quote substitution, empty-actor bypasses, and lock races in `services/reality`; fixed Bech32 checksum validation in `sdk/typescript/wallet.js`, fee/granter/new msg builders in `sdk/typescript/tx.js`, `.innerHTML` XSS sinks in `explorer/app.js` and `apps/wallet-explorer/index.html`, `/cosmos.bank.v1beta1.MsgSend`, `serve.mjs` `path.relative` guard, and Android `X-POKD-Token`, nonce persistence, and `last_commit` height alignment.
+- **Mainnet Operations & Reconciliation**: Added `chain/cmd/reconcilectl` cross-module audit CLI, `deploy/mainnet/` (Dockerfile, compose/Postgres, Cosmovisor/systemd units, Prometheus alerts, Grafana dashboard), and `scripts/mainnet-genesis.ps1` / `.sh`.
+- **Feature & Signing Unlocks + Turnkey Mainnet Launch (`pokd-mainnet-1`)**: Unlocked `PER_REGULATED` issuance (`services/reality`), `PER-M` (`IssuerApproved` & `FreeWithPolicy`) marketplace transfers (`per/types` + `chain/x/rights`), `x/nodecapital` `C/D` projects & backer revenue splits without mandatory `LegalReviewHash` gating, and `pokd-mainnet-1` default signing in `sdk/typescript`, `apps/wallet-explorer`, and `explorer`; fixed `deploy/mainnet/docker-compose.yml` RPC binding + added `.env.example` / `evtwebhook-subscriptions.json` and turnkey 4-validator `scripts/mainnet.ps1` launcher; rebuilt & verified `mobile/android` (`testDebugUnitTest` 10/10 + `assembleDebug`) on JDK 17 / Android SDK 34.
+
 ## [Unreleased]
 
 ### Added

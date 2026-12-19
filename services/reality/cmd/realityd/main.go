@@ -12,8 +12,10 @@ import (
 	"database/sql"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -44,6 +46,14 @@ func main() {
 	anchorJurisdiction := flag.String("anchor-jurisdiction", "CH", "issuer jurisdiction ISO alpha-2")
 	anchorDebugTx := flag.String("anchor-debug-txfile", "", "dev diagnostics: write last broadcast tx hex to this file")
 	flag.Parse()
+
+	tokenVal := *token
+	if tokenVal == "" {
+		tokenVal = os.Getenv("POKD_REALITY_TOKEN")
+	}
+	if tokenVal == "" && !isLoopbackListen(*listen) {
+		log.Fatalf("refusing to listen on non-loopback %q without -token/$POKD_REALITY_TOKEN", *listen)
+	}
 
 	// --- store adapter ---
 	var st ports.Store
@@ -86,8 +96,21 @@ func main() {
 			secrets[strings.TrimSpace(k)] = v
 		}
 	}
-	payments := payment.NewManualAdapter(secrets)
+	var payments *payment.ManualAdapter
+	if *storeKind == "file" && *storeFile != "" {
+		payPath := filepath.Join(filepath.Dir(*storeFile), "reality-payments.json")
+		p, err := payment.NewManualAdapterWithState(secrets, payPath)
+		if err != nil {
+			log.Fatalf("manual payment state: %v", err)
+		}
+		payments = p
+	} else {
+		payments = payment.NewManualAdapter(secrets)
+	}
 	if os.Getenv("REALITY_ALLOW_INSECURE_DEV") == "1" {
+		if !isLoopbackListen(*listen) {
+			log.Fatal("REALITY_ALLOW_INSECURE_DEV=1 is forbidden when listening on non-loopback address")
+		}
 		payments.AllowInsecureDev = true
 		log.Println("WARNING: REALITY_ALLOW_INSECURE_DEV=1 (webhooks accept unsigned provider — local dev only)")
 	}
@@ -135,9 +158,9 @@ func main() {
 
 	// --- transport ---
 	srv := api.NewServer(svc)
-	srv.Config.Token = *token
+	srv.Config.Token = tokenVal
 
-	httpSrv := &http.Server{
+	httpSrv := &http.Server{ //nolint:gosec // timeouts configured
 		Addr:              *listen,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -148,4 +171,16 @@ func main() {
 	log.Printf("pokd-reality listening on %s | store=%s chain=%s payment=manual-hmac bus=memory anchor=%s profile=D(no EVM)",
 		*listen, *storeKind, chainName, anchorName)
 	log.Fatal(httpSrv.ListenAndServe())
+}
+
+func isLoopbackListen(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

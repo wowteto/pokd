@@ -8,11 +8,12 @@ package anchor
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"strings"
 
 	"github.com/decred/dcrd/dcrec/secp256k1/v4"
-	"golang.org/x/crypto/ripemd160"
+	"golang.org/x/crypto/ripemd160" // #nosec G507 -- required for standard Cosmos RIPEMD160(SHA256(pubkey)) address derivation
 )
 
 func uvarint(v uint64) []byte {
@@ -30,11 +31,17 @@ func concat(parts ...[]byte) []byte {
 }
 
 func fieldVarint(field int, value uint64) []byte {
-	return concat(uvarint(uint64(field<<3|0)), uvarint(value))
+	if field <= 0 {
+		panic("anchor proto: non-positive field number")
+	}
+	return concat(uvarint((uint64(field)<<3)|0), uvarint(value)) // #nosec G115 -- guarded field > 0
 }
 
 func fieldBytes(field int, b []byte) []byte {
-	return concat(uvarint(uint64(field<<3|2)), uvarint(uint64(len(b))), b)
+	if field <= 0 {
+		panic("anchor proto: non-positive field number")
+	}
+	return concat(uvarint((uint64(field)<<3)|2), uvarint(uint64(len(b))), b) // #nosec G115 -- guarded field > 0 and non-negative len
 }
 
 func fieldString(field int, s string) []byte { return fieldBytes(field, []byte(s)) }
@@ -95,11 +102,13 @@ func parseProtoFields(b []byte) (map[int][]protoField, error) {
 			if err != nil {
 				return nil, err
 			}
-			if i+int(l) > len(b) {
+			rem := len(b) - i
+			if rem < 0 || l > uint64(rem) { // #nosec G115 -- rem >= 0 verified above
 				return nil, fmt.Errorf("proto: truncated bytes")
 			}
-			f.Bytes = append([]byte{}, b[i:i+int(l)]...)
-			i += int(l)
+			n := int(l) // #nosec G115 -- l <= uint64(len(b)-i) <= MaxInt
+			f.Bytes = append([]byte{}, b[i:i+n]...)
+			i += n
 		case 1:
 			if i+8 > len(b) {
 				return nil, fmt.Errorf("proto: truncated 64-bit")
@@ -149,7 +158,7 @@ func AddressFromPrivKeyHex(privHex string) (string, []byte, error) {
 	}
 	pubCompressed := priv.PubKey().SerializeCompressed()
 	h := sha256.Sum256(pubCompressed)
-	r := ripemd160.New()
+	r := ripemd160.New() // #nosec G406 -- required for Cosmos SDK address hash RIPEMD160(SHA256(pub))
 	_, _ = r.Write(h[:])
 	addrBytes := r.Sum(nil)
 	addr, err := bech32Encode("pokd", addrBytes)
@@ -158,13 +167,9 @@ func AddressFromPrivKeyHex(privHex string) (string, []byte, error) {
 
 func parsePrivKey(privHex string) (*secp256k1.PrivateKey, error) {
 	privHex = strings.TrimPrefix(strings.TrimSpace(privHex), "0x")
-	bz := make([]byte, 0, 32)
-	for i := 0; i+1 < len(privHex) && len(bz) < 32; i += 2 {
-		var v int
-		if _, err := fmt.Sscanf(privHex[i:i+2], "%02x", &v); err != nil {
-			return nil, fmt.Errorf("anchor: bad private key hex: %w", err)
-		}
-		bz = append(bz, byte(v))
+	bz, err := hex.DecodeString(privHex)
+	if err != nil {
+		return nil, fmt.Errorf("anchor: bad private key hex: %w", err)
 	}
 	if len(bz) != 32 {
 		return nil, fmt.Errorf("anchor: private key must be 32 bytes")
@@ -196,12 +201,12 @@ func convertBits(data []byte, fromBits, toBits uint, pad bool) ([]byte, error) {
 		bits += fromBits
 		for bits >= toBits {
 			bits -= toBits
-			out = append(out, byte((acc>>bits)&maxv))
+			out = append(out, byte((acc>>bits)&maxv)) // #nosec G115 -- maxv is <= 31 (5-bit/8-bit mask)
 		}
 	}
 	if pad {
 		if bits > 0 {
-			out = append(out, byte((acc<<(toBits-bits))&maxv))
+			out = append(out, byte((acc<<(toBits-bits))&maxv)) // #nosec G115 -- maxv <= 31
 		}
 	} else if bits >= fromBits || (acc<<(toBits-bits))&maxv != 0 {
 		return nil, fmt.Errorf("convertBits: invalid padding")

@@ -1,6 +1,7 @@
 package verification
 
 import (
+	"context"
 	"encoding/json"
 
 	autocliv1 "cosmossdk.io/api/cosmos/autocli/v1"
@@ -20,6 +21,8 @@ var (
 	_ module.AppModuleBasic      = AppModuleBasic{}
 	_ module.HasGenesisBasics    = AppModuleBasic{}
 	_ appmodule.AppModule        = AppModule{}
+	_ appmodule.HasBeginBlocker  = AppModule{}
+	_ appmodule.HasEndBlocker    = AppModule{}
 	_ module.HasGenesis          = AppModule{}
 	_ module.HasServices         = AppModule{}
 	_ module.HasConsensusVersion = AppModule{}
@@ -98,6 +101,16 @@ func (am AppModule) RegisterServices(cfg module.Configurator) {
 // ConsensusVersion returns the module consensus version.
 func (AppModule) ConsensusVersion() uint64 { return 1 }
 
+// BeginBlock captures recent committed block hashes and prunes old counters.
+func (am AppModule) BeginBlock(ctx context.Context) error {
+	return am.keeper.BeginBlock(ctx)
+}
+
+// EndBlock expires tasks whose deadline height has strictly passed.
+func (am AppModule) EndBlock(ctx context.Context) error {
+	return am.keeper.EndBlock(ctx)
+}
+
 // IsOnePerModuleType marks the module as one-per-module.
 func (AppModule) IsOnePerModuleType() {}
 
@@ -116,11 +129,14 @@ func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "SubmitAttestation", Use: "submit-attestation"},
 				{RpcMethod: "OpenDispute", Use: "open-dispute"},
 				{RpcMethod: "ResolveDispute", Use: "resolve-dispute"},
+				{RpcMethod: "UpdateParams", Use: "update-params"},
+				{RpcMethod: "RotateAuthority", Use: "rotate-authority"},
 			},
 		},
 		Query: &autocliv1.ServiceCommandDescriptor{
 			Service: "pokd.verification.v1.Query",
 			RpcCommandOptions: []*autocliv1.RpcCommandOptions{
+				{RpcMethod: "Params", Use: "params"},
 				{RpcMethod: "Task", Use: "task [task-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "task_id"}}},
 				{RpcMethod: "Attestations", Use: "attestations [task-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "task_id"}}},
 				{RpcMethod: "Verifier", Use: "verifier [did]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "did"}}},

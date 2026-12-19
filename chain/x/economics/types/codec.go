@@ -28,6 +28,8 @@ func RegisterInterfaces(registry codectypes.InterfaceRegistry) {
 		&MsgRevokeBadge{},
 		&MsgUpdateReputation{},
 		&MsgEvaluateEligibility{},
+		&MsgUpdateParams{},
+		&MsgRotateAuthority{},
 	)
 	msgservice.RegisterMsgServiceDesc(registry, &_Msg_serviceDesc)
 }

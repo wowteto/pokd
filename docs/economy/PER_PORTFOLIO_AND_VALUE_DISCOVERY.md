@@ -26,7 +26,7 @@ labeled with source + timestamp:
 | Estimated project valuation | Project disclosures (methodology hash) | Operator-published estimate, methodology-linked |
 | Secondary price | Marketplace trades (sandbox only) | Last trade price, if any |
 
-Marketplace is **read-only/sandbox**: PER-M transfers are rejected by the chain
-until legal activation (see Legal Matrix). Valuation engine inputs (cash flows,
+PER-M market transfers require the `regulated` issuer profile and support both
+`IssuerApproved` and `FreeWithPolicy` transfer policies (see Legal Matrix). Valuation engine inputs (cash flows,
 disclosures, history, risks, timestamp, source) are carried as record fields;
 no price oracle is fabricated in code.

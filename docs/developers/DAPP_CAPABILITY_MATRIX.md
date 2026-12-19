@@ -21,7 +21,7 @@ with constraints · **NO** missing (minimal fix noted).
 |---|---|---|---|
 | authority | add/remove/update-power/rotate-key/record-equivocation-evidence | — (no query service) | Validator set readable via CometBFT `/validators` |
 | identity | register-issuer/update-issuer-status/register-party | **NO query service** | Parties/issuers not queryable on-chain (gap G1) |
-| rights (PER) | issue/activate/exercise/approve/revoke/compose/transfer/delegate/revoke-delegation/suspend/resume/settle | right/composition/delegation/rights-by-holder | Full PER lifecycle implemented; PER-M transfers code-disabled |
+| rights (PER) | issue/activate/exercise/approve/revoke/compose/transfer/delegate/revoke-delegation/suspend/resume/settle | right/composition/delegation/rights-by-holder | Full PER lifecycle implemented incl. `PER-M` (`IssuerApproved` & `FreeWithPolicy`) |
 | verification | register-verifier/update-verifier-status/create-task/submit-attestation/open-dispute/resolve-dispute | task/attestations/verifier/pomv/dispute | Mobile PoMV network |
 | sponsorship | register-sponsor/grant-sponsorship/record-usage/revoke-sponsor/revoke-grant | sponsor/usage | Real x/feegrant allowances; upokd fee unit |
 | settlement | register-provider/update-provider-status/create-settlement/submit-confirmation/submit-failure/open-dispute/reconcile/update-params (pause+caps) | settlement/provider | Universal payment rail incl. emergency pause |

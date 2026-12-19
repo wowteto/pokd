@@ -28,6 +28,7 @@ func main() {
 	cli := &homenode.PokddCLI{
 		Path: cfg.CLIPath, Home: cfg.ChainHome, ChainID: cfg.ChainID,
 		Node: cfg.Node, Account: cfg.Account, Keyring: cfg.Keyring,
+		Fees: cfg.Fees, Gas: cfg.Gas, FeeGranter: cfg.FeeGranter,
 	}
 	health := homenode.RPCHealth{Client: pokd.NewClient(cfg.RPCURL)}
 	service := homenode.NewNodeService(cfg, health, cli)

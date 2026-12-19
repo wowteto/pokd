@@ -33,20 +33,12 @@ func (k Keeper) InitGenesis(ctx sdk.Context, gs *types.GenesisState) error {
 		return err
 	}
 	for _, issuer := range gs.Issuers {
-		bz, err := k.cdc.Marshal(issuer)
-		if err != nil {
-			return err
-		}
-		if err := st.Set(types.IssuerKey(issuer.Did), bz); err != nil {
+		if err := k.SetIssuer(ctx, issuer); err != nil {
 			return err
 		}
 	}
 	for _, party := range gs.Parties {
-		bz, err := k.cdc.Marshal(party)
-		if err != nil {
-			return err
-		}
-		if err := st.Set(types.PartyKey(party.Did), bz); err != nil {
+		if err := k.SetParty(ctx, party); err != nil {
 			return err
 		}
 	}
@@ -95,22 +87,48 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 	return &types.GenesisState{Issuers: issuers, Params: params, Parties: parties}, nil
 }
 
-// SetIssuer stores an issuer record.
+// SetIssuer stores an issuer record and its payment address indexes.
 func (k Keeper) SetIssuer(ctx sdk.Context, issuer *types.IssuerRecord) error {
 	bz, err := k.cdc.Marshal(issuer)
 	if err != nil {
 		return err
 	}
-	return k.storeService.OpenKVStore(ctx).Set(types.IssuerKey(issuer.Did), bz)
+	st := k.storeService.OpenKVStore(ctx)
+	if err := st.Set(types.IssuerKey(issuer.Did), bz); err != nil {
+		return err
+	}
+	for _, pa := range issuer.PaymentAddresses {
+		r, a, err := types.NormalizePaymentAddress(pa.Rail, pa.Address)
+		if err != nil {
+			return err
+		}
+		if err := st.Set(types.PaymentAddrKey(r, a), []byte(issuer.Did)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// SetParty stores a party record.
+// SetParty stores a party record and its payment address indexes.
 func (k Keeper) SetParty(ctx sdk.Context, party *types.PartyRecord) error {
 	bz, err := k.cdc.Marshal(party)
 	if err != nil {
 		return err
 	}
-	return k.storeService.OpenKVStore(ctx).Set(types.PartyKey(party.Did), bz)
+	st := k.storeService.OpenKVStore(ctx)
+	if err := st.Set(types.PartyKey(party.Did), bz); err != nil {
+		return err
+	}
+	for _, pa := range party.PaymentAddresses {
+		r, a, err := types.NormalizePaymentAddress(pa.Rail, pa.Address)
+		if err != nil {
+			return err
+		}
+		if err := st.Set(types.PaymentAddrKey(r, a), []byte(party.Did)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // GetParty returns a party by DID.
@@ -199,17 +217,90 @@ func (k Keeper) IsController(ctx sdk.Context, did, addr string) (bool, error) {
 	return false, nil
 }
 
-// GetAuthority returns the identity authority address.
-func (k Keeper) GetAuthority(ctx sdk.Context) (string, error) {
+// GetParams returns identity module parameters.
+func (k Keeper) GetParams(ctx sdk.Context) (*types.Params, error) {
 	bz, err := k.storeService.OpenKVStore(ctx).Get(types.ParamsKey)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	params := &types.Params{}
 	if bz != nil {
 		if err := k.cdc.Unmarshal(bz, params); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
+	return params, nil
+}
+
+// SetParams writes identity module parameters.
+func (k Keeper) SetParams(ctx sdk.Context, params *types.Params) error {
+	bz, err := k.cdc.Marshal(params)
+	if err != nil {
+		return err
+	}
+	return k.storeService.OpenKVStore(ctx).Set(types.ParamsKey, bz)
+}
+
+// GetAuthority returns the identity authority address.
+func (k Keeper) GetAuthority(ctx sdk.Context) (string, error) {
+	params, err := k.GetParams(ctx)
+	if err != nil {
+		return "", err
+	}
 	return params.Authority, nil
+}
+
+// GetDidByPaymentAddress resolves a (rail, address) pair to its owning DID.
+func (k Keeper) GetDidByPaymentAddress(ctx sdk.Context, rail, address string) (string, bool, error) {
+	r, a, err := types.NormalizePaymentAddress(rail, address)
+	if err != nil {
+		return "", false, err
+	}
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.PaymentAddrKey(r, a))
+	if err != nil || bz == nil {
+		return "", false, err
+	}
+	return string(bz), true, nil
+}
+
+// MatchesPartyRef verifies whether an external settlement ref (a DID directly
+// or an explicit bound payment account such as an EVM 0x... address) belongs
+// to the expected party DID.
+func (k Keeper) MatchesPartyRef(ctx sdk.Context, did, ref string) (bool, error) {
+	if did == "" || ref == "" {
+		return false, nil
+	}
+	if ref == did {
+		return true, nil
+	}
+	if types.IsEVMAddress(ref) {
+		owner, found, err := k.GetDidByPaymentAddress(ctx, "evm", ref)
+		if err != nil {
+			return false, err
+		}
+		return found && owner == did, nil
+	}
+	issuer, found, err := k.GetIssuer(ctx, did)
+	if err != nil {
+		return false, err
+	}
+	if found {
+		for _, pa := range issuer.PaymentAddresses {
+			if pa != nil && pa.Address == ref {
+				return true, nil
+			}
+		}
+	}
+	party, found, err := k.GetParty(ctx, did)
+	if err != nil {
+		return false, err
+	}
+	if found {
+		for _, pa := range party.PaymentAddresses {
+			if pa != nil && pa.Address == ref {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }

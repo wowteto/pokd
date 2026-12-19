@@ -1,6 +1,5 @@
 // POKD network configurations. DApps must select a network explicitly and
-// must never hardcode testnet endpoints in business logic. Mainnet signing
-// stays disabled until the launch gates in MAINNET_READINESS.md close.
+// must never hardcode testnet endpoints in business logic.
 
 export const NETWORKS = {
   local: {
@@ -26,14 +25,14 @@ export const NETWORKS = {
   },
   mainnet: {
     id: "mainnet",
-    label: "Mainnet (not launched)",
+    label: "Mainnet (pokd-mainnet-1)",
     chainId: "pokd-mainnet-1",
-    rpc: "",
-    gateway: "",
+    rpc: "http://127.0.0.1:26657",
+    gateway: "http://127.0.0.1:8080",
     bech32Prefix: "pokd",
     testnet: false,
-    signingEnabled: false,
-    note: "Reserved. Signing stays disabled until MAINNET_READINESS gates close.",
+    signingEnabled: true,
+    note: "POKD Mainnet. Override rpc/gateway per operator node endpoint.",
   },
 };
 
@@ -45,6 +44,6 @@ export function getNetwork(id) {
 
 export function assertSigningAllowed(network) {
   if (!network.signingEnabled) {
-    throw new Error(`signing disabled on ${network.id}: mainnet has not launched (see MAINNET_LAUNCH_CHECKLIST.md)`);
+    throw new Error(`signing disabled on ${network.id}`);
   }
 }

@@ -103,6 +103,112 @@ func (m msgServer) RegisterParty(ctx context.Context, msg *types.MsgRegisterPart
 	return &types.MsgRegisterPartyResponse{}, nil
 }
 
+func (m msgServer) BindPaymentAddress(ctx context.Context, msg *types.MsgBindPaymentAddress) (*types.MsgBindPaymentAddressResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	r, a, err := types.NormalizePaymentAddress(msg.Rail, msg.Address)
+	if err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalidDefinition, err.Error())
+	}
+	ok, err := m.IsController(ctxSDK, msg.Did, msg.Signer)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "signer must control target did")
+	}
+	if owner, found, err := m.GetDidByPaymentAddress(ctxSDK, r, a); err != nil {
+		return nil, err
+	} else if found {
+		if owner == msg.Did {
+			return &types.MsgBindPaymentAddressResponse{}, nil
+		}
+		return nil, errorsmod.Wrapf(types.ErrDuplicate, "payment address already bound to %s", owner)
+	}
+
+	binding := &types.PaymentAddressBinding{Rail: r, Address: a}
+	if issuer, found, err := m.GetIssuer(ctxSDK, msg.Did); err != nil {
+		return nil, err
+	} else if found {
+		if issuer.Status != types.IssuerActive {
+			return nil, errorsmod.Wrap(types.ErrUnauthorized, "issuer is not active")
+		}
+		issuer.PaymentAddresses = append(issuer.PaymentAddresses, binding)
+		if err := m.SetIssuer(ctxSDK, issuer); err != nil {
+			return nil, err
+		}
+		ctxSDK.EventManager().EmitEvent(sdk.NewEvent("payment_address_bound",
+			sdk.NewAttribute("did", msg.Did),
+			sdk.NewAttribute("rail", r),
+			sdk.NewAttribute("address", a),
+		))
+		return &types.MsgBindPaymentAddressResponse{}, nil
+	}
+
+	party, found, err := m.GetParty(ctxSDK, msg.Did)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errorsmod.Wrap(types.ErrNotFound, "did not found")
+	}
+	party.PaymentAddresses = append(party.PaymentAddresses, binding)
+	if err := m.SetParty(ctxSDK, party); err != nil {
+		return nil, err
+	}
+	ctxSDK.EventManager().EmitEvent(sdk.NewEvent("payment_address_bound",
+		sdk.NewAttribute("did", msg.Did),
+		sdk.NewAttribute("rail", r),
+		sdk.NewAttribute("address", a),
+	))
+	return &types.MsgBindPaymentAddressResponse{}, nil
+}
+
+func (m msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams) (*types.MsgUpdateParamsResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
+		return nil, err
+	}
+	current, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Params == nil || msg.Params.Authority != current.Authority {
+		return nil, errorsmod.Wrap(types.ErrInvalidDefinition, "params.authority must equal current authority; use RotateAuthority")
+	}
+	if err := msg.Params.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalidDefinition, err.Error())
+	}
+	if err := m.SetParams(ctxSDK, msg.Params); err != nil {
+		return nil, err
+	}
+	ctxSDK.EventManager().EmitEvent(sdk.NewEvent("identity_params_updated",
+		sdk.NewAttribute("authority", msg.Params.Authority),
+	))
+	return &types.MsgUpdateParamsResponse{}, nil
+}
+
+func (m msgServer) RotateAuthority(ctx context.Context, msg *types.MsgRotateAuthority) (*types.MsgRotateAuthorityResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
+		return nil, err
+	}
+	if msg.NewAuthority == "" || msg.NewAuthority != msg.ConfirmNewAuthority || msg.NewAuthority == msg.Signer {
+		return nil, errorsmod.Wrap(types.ErrInvalidDefinition, "invalid new_authority confirmation")
+	}
+	next := &types.Params{Authority: msg.NewAuthority}
+	if err := next.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalidDefinition, err.Error())
+	}
+	if err := m.SetParams(ctxSDK, next); err != nil {
+		return nil, err
+	}
+	ctxSDK.EventManager().EmitEvent(sdk.NewEvent("identity_authority_rotated",
+		sdk.NewAttribute("old_authority", msg.Signer),
+		sdk.NewAttribute("new_authority", msg.NewAuthority),
+	))
+	return &types.MsgRotateAuthorityResponse{}, nil
+}
+
 func (m msgServer) checkAuthority(ctx sdk.Context, signer string) error {
 	authority, err := m.GetAuthority(ctx)
 	if err != nil {

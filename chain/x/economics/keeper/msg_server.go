@@ -421,6 +421,11 @@ func (m msgServer) LinkRewardSettlement(ctx context.Context, msg *types.MsgLinkR
 	if err != nil {
 		return nil, err
 	}
+	if paused, err := m.settlement.IsPaused(ctxSDK); err != nil {
+		return nil, err
+	} else if paused {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement module is paused by authority")
+	}
 	budget, _, err := m.GetBudget(ctxSDK, reward.BudgetId)
 	if err != nil {
 		return nil, err
@@ -454,8 +459,15 @@ func (m msgServer) LinkRewardSettlement(ctx context.Context, msg *types.MsgLinkR
 	if reward.SettlementId != "" && reward.SettlementId != msg.SettlementId {
 		return nil, errorsmod.Wrap(types.ErrState, "reward already linked to a different settlement")
 	}
-	if settlement.PayerRef != budget.HolderDid {
+	if ok, err := m.identity.MatchesPartyRef(ctxSDK, budget.HolderDid, settlement.PayerRef); err != nil {
+		return nil, err
+	} else if !ok {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement payer_ref does not match budget holder")
+	}
+	if ok, err := m.identity.MatchesPartyRef(ctxSDK, reward.ContributorDid, settlement.PayeeRef); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement payee_ref does not match reward contributor")
 	}
 	// Global single-consumption: this settlement can discharge this reward only.
 	if err := m.settlement.ConsumeSettlement(ctxSDK, msg.SettlementId, "economics:reward:"+msg.RewardId); err != nil {
@@ -473,6 +485,11 @@ func (m msgServer) MarkRewardSettled(ctx context.Context, msg *types.MsgMarkRewa
 	}
 	if msg.Signer != params.Authority {
 		return nil, errorsmod.Wrapf(types.ErrUnauthorized, "expected %s", params.Authority)
+	}
+	if paused, err := m.settlement.IsPaused(ctxSDK); err != nil {
+		return nil, err
+	} else if paused {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement module is paused by authority")
 	}
 	reward, found, err := m.GetReward(ctxSDK, msg.RewardId)
 	if err != nil {
@@ -623,6 +640,53 @@ func (m msgServer) EvaluateEligibility(ctx context.Context, msg *types.MsgEvalua
 		return nil, err
 	}
 	return &types.MsgEvaluateEligibilityResponse{Eligible: record.Eligible, ProofsCount: record.ProofsCount}, nil
+}
+
+func (m msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams) (*types.MsgUpdateParamsResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	params, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Signer != params.Authority {
+		return nil, errorsmod.Wrapf(types.ErrUnauthorized, "expected %s", params.Authority)
+	}
+	if msg.Params == nil || msg.Params.Authority != params.Authority {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "params.authority must equal current authority; use RotateAuthority")
+	}
+	if err := msg.Params.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	if err := m.setParams(ctxSDK, msg.Params); err != nil {
+		return nil, err
+	}
+	return &types.MsgUpdateParamsResponse{}, nil
+}
+
+func (m msgServer) RotateAuthority(ctx context.Context, msg *types.MsgRotateAuthority) (*types.MsgRotateAuthorityResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	params, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Signer != params.Authority {
+		return nil, errorsmod.Wrapf(types.ErrUnauthorized, "expected %s", params.Authority)
+	}
+	if msg.NewAuthority == "" || msg.NewAuthority != msg.ConfirmNewAuthority || msg.NewAuthority == msg.Signer {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "invalid new_authority confirmation")
+	}
+	next := &types.Params{Authority: msg.NewAuthority}
+	if err := next.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	if err := m.setParams(ctxSDK, next); err != nil {
+		return nil, err
+	}
+	emit(ctxSDK, "economics_authority_rotated",
+		sdk.NewAttribute("old_authority", msg.Signer),
+		sdk.NewAttribute("new_authority", msg.NewAuthority),
+	)
+	return &types.MsgRotateAuthorityResponse{}, nil
 }
 
 // --- helpers ---

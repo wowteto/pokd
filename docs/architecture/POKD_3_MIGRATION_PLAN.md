@@ -24,8 +24,8 @@ is deleted or re-interpreted.
    genesis defaults initialize empty stores; existing balances/records untouched.
 3. Clients upgrade to emit `schema_version: "2.0"` + classification when ready;
    old clients keep working (fields optional).
-4. PER-M activation (future): separate coordinated change flipping the transfer
-   gate only after legal review (M8); until then the gate returns unsupported.
+4. PER-M activation: enabled in `chain/x/rights` under regulated `IssuerApproved`
+   transferability and two-step approval.
 
 ## 3. Risks
 

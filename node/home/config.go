@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strings"
@@ -20,10 +21,13 @@ type Config struct {
 	// ChainHome is the pokdd home directory holding the operator keyring.
 	ChainHome string `json:"chain_home"`
 	// ChainID, Node and Account are CLI connection/signing settings.
-	ChainID string `json:"chain_id"`
-	Node    string `json:"node"`
-	Account string `json:"account"`
-	Keyring string `json:"keyring_backend"`
+	ChainID    string `json:"chain_id"`
+	Node       string `json:"node"`
+	Account    string `json:"account"`
+	Keyring    string `json:"keyring_backend"`
+	Fees       string `json:"fees"`
+	Gas        string `json:"gas"`
+	FeeGranter string `json:"fee_granter"`
 	// RPCURL is the CometBFT RPC endpoint used for health checks.
 	RPCURL string `json:"rpc_url"`
 	// Listen is the daemon HTTP listen address.
@@ -48,6 +52,8 @@ func DefaultConfig() Config {
 		ChainID:  "pokd-localnet-1",
 		Node:     "tcp://127.0.0.1:26657",
 		Keyring:  "test",
+		Fees:     "1000upokd",
+		Gas:      "400000",
 		RPCURL:   "http://127.0.0.1:26657",
 		Listen:   "127.0.0.1:9099",
 		NodeType: "home",
@@ -67,6 +73,9 @@ func LoadConfig(path string) (*Config, error) {
 	cfg := DefaultConfig()
 	if err := json.Unmarshal(bz, &cfg); err != nil {
 		return nil, fmt.Errorf("home node: parse config: %w", err)
+	}
+	if envKey := os.Getenv("POKD_HOME_ADMIN_KEY"); envKey != "" {
+		cfg.AdminAPIKey = envKey
 	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -106,7 +115,22 @@ func (c *Config) Validate() error {
 		// Registration is a state-changing action; it is exposed over HTTP.
 		return errors.New("home node: admin_api_key is required when register_on_start is enabled")
 	}
+	if !isLoopbackListen(c.Listen) && c.AdminAPIKey == "" {
+		return fmt.Errorf("home node: admin_api_key ($POKD_HOME_ADMIN_KEY) is required when listening on non-loopback %q", c.Listen)
+	}
 	return nil
+}
+
+func isLoopbackListen(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // NodeTypeOrHome returns the configured node type or "home".

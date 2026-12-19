@@ -94,21 +94,127 @@ func (m *Params) GetMaxTasksPerBlock() uint32 {
 	return 0
 }
 
+type VerifierNonceRecord struct {
+	VerifierPubkey []byte `protobuf:"bytes,1,opt,name=verifier_pubkey,json=verifierPubkey,proto3" json:"verifier_pubkey,omitempty"`
+	LastNonce      uint64 `protobuf:"varint,2,opt,name=last_nonce,json=lastNonce,proto3" json:"last_nonce,omitempty"`
+}
+
+func (m *VerifierNonceRecord) Reset()         { *m = VerifierNonceRecord{} }
+func (m *VerifierNonceRecord) String() string { return proto.CompactTextString(m) }
+func (*VerifierNonceRecord) ProtoMessage()    {}
+func (*VerifierNonceRecord) Descriptor() ([]byte, []int) {
+	return fileDescriptor_7372eb3b71880cc1, []int{1}
+}
+func (m *VerifierNonceRecord) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *VerifierNonceRecord) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_VerifierNonceRecord.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *VerifierNonceRecord) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_VerifierNonceRecord.Merge(m, src)
+}
+func (m *VerifierNonceRecord) XXX_Size() int {
+	return m.Size()
+}
+func (m *VerifierNonceRecord) XXX_DiscardUnknown() {
+	xxx_messageInfo_VerifierNonceRecord.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_VerifierNonceRecord proto.InternalMessageInfo
+
+func (m *VerifierNonceRecord) GetVerifierPubkey() []byte {
+	if m != nil {
+		return m.VerifierPubkey
+	}
+	return nil
+}
+
+func (m *VerifierNonceRecord) GetLastNonce() uint64 {
+	if m != nil {
+		return m.LastNonce
+	}
+	return 0
+}
+
+type BlockHashRecord struct {
+	Height    int64  `protobuf:"varint,1,opt,name=height,proto3" json:"height,omitempty"`
+	BlockHash []byte `protobuf:"bytes,2,opt,name=block_hash,json=blockHash,proto3" json:"block_hash,omitempty"`
+}
+
+func (m *BlockHashRecord) Reset()         { *m = BlockHashRecord{} }
+func (m *BlockHashRecord) String() string { return proto.CompactTextString(m) }
+func (*BlockHashRecord) ProtoMessage()    {}
+func (*BlockHashRecord) Descriptor() ([]byte, []int) {
+	return fileDescriptor_7372eb3b71880cc1, []int{2}
+}
+func (m *BlockHashRecord) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *BlockHashRecord) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_BlockHashRecord.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *BlockHashRecord) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_BlockHashRecord.Merge(m, src)
+}
+func (m *BlockHashRecord) XXX_Size() int {
+	return m.Size()
+}
+func (m *BlockHashRecord) XXX_DiscardUnknown() {
+	xxx_messageInfo_BlockHashRecord.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_BlockHashRecord proto.InternalMessageInfo
+
+func (m *BlockHashRecord) GetHeight() int64 {
+	if m != nil {
+		return m.Height
+	}
+	return 0
+}
+
+func (m *BlockHashRecord) GetBlockHash() []byte {
+	if m != nil {
+		return m.BlockHash
+	}
+	return nil
+}
+
 // GenesisState is the initial verification state.
 type GenesisState struct {
-	Params       *Params              `protobuf:"bytes,1,opt,name=params,proto3" json:"params,omitempty"`
-	Verifiers    []*VerifierRecord    `protobuf:"bytes,2,rep,name=verifiers,proto3" json:"verifiers,omitempty"`
-	Tasks        []*TaskRecord        `protobuf:"bytes,3,rep,name=tasks,proto3" json:"tasks,omitempty"`
-	Attestations []*AttestationRecord `protobuf:"bytes,4,rep,name=attestations,proto3" json:"attestations,omitempty"`
-	Pomv         []*PomvRecord        `protobuf:"bytes,5,rep,name=pomv,proto3" json:"pomv,omitempty"`
-	Disputes     []*DisputeRecord     `protobuf:"bytes,6,rep,name=disputes,proto3" json:"disputes,omitempty"`
+	Params            *Params                `protobuf:"bytes,1,opt,name=params,proto3" json:"params,omitempty"`
+	Verifiers         []*VerifierRecord      `protobuf:"bytes,2,rep,name=verifiers,proto3" json:"verifiers,omitempty"`
+	Tasks             []*TaskRecord          `protobuf:"bytes,3,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	Attestations      []*AttestationRecord   `protobuf:"bytes,4,rep,name=attestations,proto3" json:"attestations,omitempty"`
+	Pomv              []*PomvRecord          `protobuf:"bytes,5,rep,name=pomv,proto3" json:"pomv,omitempty"`
+	Disputes          []*DisputeRecord       `protobuf:"bytes,6,rep,name=disputes,proto3" json:"disputes,omitempty"`
+	VerifierNonces    []*VerifierNonceRecord `protobuf:"bytes,7,rep,name=verifier_nonces,json=verifierNonces,proto3" json:"verifier_nonces,omitempty"`
+	RecentBlockHashes []*BlockHashRecord     `protobuf:"bytes,8,rep,name=recent_block_hashes,json=recentBlockHashes,proto3" json:"recent_block_hashes,omitempty"`
 }
 
 func (m *GenesisState) Reset()         { *m = GenesisState{} }
 func (m *GenesisState) String() string { return proto.CompactTextString(m) }
 func (*GenesisState) ProtoMessage()    {}
 func (*GenesisState) Descriptor() ([]byte, []int) {
-	return fileDescriptor_7372eb3b71880cc1, []int{1}
+	return fileDescriptor_7372eb3b71880cc1, []int{3}
 }
 func (m *GenesisState) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -179,8 +285,24 @@ func (m *GenesisState) GetDisputes() []*DisputeRecord {
 	return nil
 }
 
+func (m *GenesisState) GetVerifierNonces() []*VerifierNonceRecord {
+	if m != nil {
+		return m.VerifierNonces
+	}
+	return nil
+}
+
+func (m *GenesisState) GetRecentBlockHashes() []*BlockHashRecord {
+	if m != nil {
+		return m.RecentBlockHashes
+	}
+	return nil
+}
+
 func init() {
 	proto.RegisterType((*Params)(nil), "pokd.verification.v1.Params")
+	proto.RegisterType((*VerifierNonceRecord)(nil), "pokd.verification.v1.VerifierNonceRecord")
+	proto.RegisterType((*BlockHashRecord)(nil), "pokd.verification.v1.BlockHashRecord")
 	proto.RegisterType((*GenesisState)(nil), "pokd.verification.v1.GenesisState")
 }
 
@@ -189,33 +311,41 @@ func init() {
 }
 
 var fileDescriptor_7372eb3b71880cc1 = []byte{
-	// 406 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0x7c, 0x92, 0xc1, 0xab, 0xd3, 0x30,
-	0x1c, 0xc7, 0x97, 0xd7, 0xbd, 0xe2, 0xb2, 0x3e, 0x90, 0xe8, 0x21, 0xc8, 0xa3, 0xd4, 0x3d, 0xe1,
-	0xf5, 0x62, 0xcb, 0xe6, 0xf0, 0x2a, 0x0e, 0x41, 0x44, 0x0f, 0xa3, 0x8a, 0x07, 0x2f, 0x25, 0xeb,
-	0xe2, 0x1a, 0xb6, 0x34, 0x21, 0xc9, 0xca, 0x76, 0xf7, 0x0f, 0xf0, 0x1f, 0xf0, 0xff, 0xf1, 0xb8,
-	0xa3, 0x47, 0xd9, 0xfe, 0x11, 0x69, 0xda, 0x59, 0x07, 0xc5, 0x4b, 0x0f, 0xdf, 0x7e, 0x3e, 0xc9,
-	0xf7, 0x17, 0x7e, 0x70, 0x24, 0xc5, 0x7a, 0x19, 0x97, 0x54, 0xb1, 0xaf, 0x2c, 0x23, 0x86, 0x89,
-	0x22, 0x2e, 0xc7, 0xf1, 0x8a, 0x16, 0x54, 0x33, 0x1d, 0x49, 0x25, 0x8c, 0x40, 0x8f, 0x2b, 0x26,
-	0xfa, 0x97, 0x89, 0xca, 0xf1, 0x93, 0xfb, 0x4e, 0xf3, 0x82, 0xb2, 0xfa, 0xe8, 0x07, 0x80, 0xee,
-	0x9c, 0x28, 0xc2, 0x35, 0xba, 0x85, 0x03, 0xb2, 0x35, 0xb9, 0x50, 0xcc, 0xec, 0x31, 0x08, 0x40,
-	0x38, 0x48, 0xda, 0x00, 0x3d, 0x85, 0x1e, 0x95, 0x22, 0xcb, 0xd3, 0x0d, 0x2d, 0x56, 0x26, 0xc7,
-	0x57, 0x01, 0x08, 0x9d, 0x64, 0x68, 0xb3, 0x0f, 0x36, 0x42, 0x77, 0xf0, 0x86, 0xb3, 0x22, 0xad,
-	0x6f, 0xa1, 0x4a, 0x63, 0x27, 0x00, 0xe1, 0x4d, 0xe2, 0x71, 0x56, 0x7c, 0x3e, 0x67, 0xe8, 0x39,
-	0x7c, 0xc4, 0xc9, 0x2e, 0x35, 0x44, 0xaf, 0x75, 0x2a, 0xa9, 0x4a, 0x17, 0x1b, 0x91, 0xad, 0x71,
-	0xdf, 0xa2, 0x0f, 0x39, 0xd9, 0x7d, 0xaa, 0xfe, 0xcc, 0xa9, 0x9a, 0x55, 0xf9, 0xe8, 0x9b, 0x03,
-	0xbd, 0xb7, 0xf5, 0xc0, 0x1f, 0x0d, 0x31, 0x14, 0x4d, 0xa1, 0x2b, 0x6d, 0x5f, 0x5b, 0x71, 0x38,
-	0xb9, 0x8d, 0xba, 0x1e, 0x20, 0xaa, 0x67, 0x4a, 0x1a, 0x16, 0xcd, 0xe0, 0xa0, 0xad, 0x75, 0x15,
-	0x38, 0xe1, 0x70, 0xf2, 0xac, 0x5b, 0x3c, 0x37, 0x4d, 0x68, 0x26, 0xd4, 0x32, 0x69, 0x35, 0xf4,
-	0x12, 0x5e, 0xdb, 0xd6, 0xd8, 0xb1, 0x7e, 0xd0, 0xed, 0x57, 0xf5, 0x1b, 0xb7, 0xc6, 0xd1, 0x7b,
-	0xe8, 0x11, 0x63, 0xa8, 0x36, 0x96, 0xd1, 0xb8, 0x6f, 0xf5, 0xfb, 0x6e, 0xfd, 0x75, 0x4b, 0x36,
-	0xa7, 0x5c, 0xc8, 0x68, 0x0a, 0xfb, 0x52, 0xf0, 0x12, 0x5f, 0xff, 0xaf, 0xc3, 0x5c, 0xf0, 0xb2,
-	0xb1, 0x2d, 0x8d, 0x5e, 0xc1, 0x07, 0x4b, 0xa6, 0xe5, 0xd6, 0x50, 0x8d, 0x5d, 0x6b, 0xde, 0x75,
-	0x9b, 0x6f, 0x6a, 0xaa, 0x91, 0xff, 0x4a, 0xb3, 0x77, 0x3f, 0x8f, 0x3e, 0x38, 0x1c, 0x7d, 0xf0,
-	0xfb, 0xe8, 0x83, 0xef, 0x27, 0xbf, 0x77, 0x38, 0xf9, 0xbd, 0x5f, 0x27, 0xbf, 0xf7, 0x25, 0x5e,
-	0x31, 0x93, 0x6f, 0x17, 0x51, 0x26, 0x78, 0x6c, 0x97, 0xce, 0x7e, 0xb2, 0x9c, 0xb0, 0x22, 0xde,
-	0x5d, 0x6e, 0xa0, 0xd9, 0x4b, 0xaa, 0x17, 0xae, 0x5d, 0xbc, 0x17, 0x7f, 0x06, 0x00, 0xb4, 0xfa,
-	0x2a, 0xbb, 0xdd, 0x02, 0x00, 0x00,
+	// 542 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0x7c, 0x93, 0xdf, 0x8e, 0xd2, 0x40,
+	0x14, 0xc6, 0xe9, 0xc2, 0xe2, 0x32, 0x74, 0x5d, 0x1d, 0x8c, 0x69, 0xcc, 0xda, 0x20, 0xab, 0x01,
+	0x2f, 0x6c, 0xb3, 0xeb, 0xc6, 0x5b, 0x23, 0x31, 0x71, 0x8d, 0xc6, 0x90, 0xf1, 0xcf, 0x85, 0x89,
+	0x69, 0x86, 0x72, 0xa4, 0x13, 0x68, 0xa7, 0xe9, 0x0c, 0x84, 0x7d, 0x0b, 0x5f, 0xc0, 0x67, 0xf0,
+	0x35, 0xbc, 0xdc, 0x4b, 0x2f, 0x0d, 0xbc, 0x88, 0xe9, 0x69, 0xbb, 0x05, 0xd3, 0xec, 0x0d, 0x09,
+	0x1f, 0xdf, 0xef, 0x9b, 0xc3, 0x37, 0x67, 0x48, 0x2f, 0x96, 0xb3, 0x89, 0xbb, 0x84, 0x44, 0x7c,
+	0x17, 0x3e, 0xd7, 0x42, 0x46, 0xee, 0xf2, 0xd4, 0x9d, 0x42, 0x04, 0x4a, 0x28, 0x27, 0x4e, 0xa4,
+	0x96, 0xf4, 0x5e, 0xea, 0x71, 0xb6, 0x3d, 0xce, 0xf2, 0xf4, 0x41, 0xbf, 0x92, 0xdc, 0x71, 0x21,
+	0xde, 0xfb, 0x69, 0x90, 0xe6, 0x88, 0x27, 0x3c, 0x54, 0xf4, 0x98, 0xb4, 0xf8, 0x42, 0x07, 0x32,
+	0x11, 0xfa, 0xd2, 0x32, 0xba, 0xc6, 0xa0, 0xc5, 0x4a, 0x81, 0x3e, 0x22, 0x26, 0xc4, 0xd2, 0x0f,
+	0xbc, 0x39, 0x44, 0x53, 0x1d, 0x58, 0x7b, 0x5d, 0x63, 0x50, 0x67, 0x6d, 0xd4, 0xde, 0xa3, 0x44,
+	0x4f, 0xc8, 0x61, 0x28, 0x22, 0x2f, 0x3b, 0x05, 0x12, 0x65, 0xd5, 0xbb, 0xc6, 0xe0, 0x90, 0x99,
+	0xa1, 0x88, 0xbe, 0x14, 0x1a, 0x7d, 0x46, 0x3a, 0x21, 0x5f, 0x79, 0x9a, 0xab, 0x99, 0xf2, 0x62,
+	0x48, 0xbc, 0xf1, 0x5c, 0xfa, 0x33, 0xab, 0x81, 0xd6, 0x3b, 0x21, 0x5f, 0x7d, 0x4a, 0x7f, 0x19,
+	0x41, 0x32, 0x4c, 0xf5, 0xde, 0x37, 0xd2, 0x29, 0xd8, 0x0f, 0x32, 0xf2, 0x81, 0x81, 0x2f, 0x93,
+	0x09, 0xed, 0x93, 0xa3, 0xe2, 0x18, 0x2f, 0x5e, 0x8c, 0x67, 0x90, 0x4d, 0x6c, 0xb2, 0xdb, 0x85,
+	0x3c, 0x42, 0x95, 0x3e, 0x24, 0x64, 0xce, 0x95, 0xf6, 0xa2, 0x14, 0xc6, 0xa1, 0x1b, 0xac, 0x95,
+	0x2a, 0x98, 0xd6, 0xbb, 0x20, 0x47, 0x78, 0xce, 0x05, 0x57, 0x41, 0x1e, 0x7d, 0x9f, 0x34, 0x03,
+	0x10, 0xd3, 0x40, 0x63, 0x62, 0x9d, 0xe5, 0xdf, 0xd2, 0x24, 0x1c, 0xd5, 0x0b, 0xb8, 0xca, 0xfe,
+	0xbe, 0xc9, 0x5a, 0xe3, 0x02, 0xee, 0xfd, 0x6a, 0x10, 0xf3, 0x4d, 0x76, 0x33, 0x1f, 0x35, 0xd7,
+	0x40, 0xcf, 0x49, 0x33, 0xc6, 0x62, 0x31, 0xa7, 0x7d, 0x76, 0xec, 0x54, 0xdd, 0x94, 0x93, 0x95,
+	0xcf, 0x72, 0x2f, 0x1d, 0x92, 0x56, 0xd9, 0xdf, 0x5e, 0xb7, 0x3e, 0x68, 0x9f, 0x3d, 0xae, 0x06,
+	0x8b, 0x5a, 0xb2, 0xb1, 0x59, 0x89, 0xd1, 0x17, 0x64, 0x1f, 0xeb, 0xb5, 0xea, 0xc8, 0x77, 0xab,
+	0xf9, 0xb4, 0xe7, 0x9c, 0xcd, 0xec, 0xf4, 0x1d, 0x31, 0xb9, 0xd6, 0xa0, 0x34, 0x7a, 0x94, 0xd5,
+	0x40, 0xbc, 0x5f, 0x8d, 0xbf, 0x2a, 0x9d, 0x79, 0xca, 0x0e, 0x4c, 0xcf, 0x49, 0x23, 0x96, 0xe1,
+	0xd2, 0xda, 0xbf, 0x69, 0x86, 0x91, 0x0c, 0x97, 0x39, 0x8d, 0x6e, 0xfa, 0x92, 0x1c, 0x4c, 0x84,
+	0x8a, 0x17, 0x1a, 0x94, 0xd5, 0x44, 0xf2, 0xa4, 0x9a, 0x7c, 0x9d, 0xb9, 0x72, 0xf8, 0x1a, 0xa2,
+	0x6c, 0x6b, 0x31, 0xf0, 0xce, 0x95, 0x75, 0x0b, 0x73, 0x9e, 0xde, 0xdc, 0xe2, 0xd6, 0x72, 0x95,
+	0x3b, 0x84, 0xa2, 0xa2, 0x9f, 0x49, 0x27, 0x01, 0x1f, 0x22, 0xed, 0x95, 0x0b, 0x00, 0xca, 0x3a,
+	0xc0, 0xdc, 0x27, 0xd5, 0xb9, 0xff, 0x6d, 0x15, 0xbb, 0x9b, 0x25, 0x5c, 0xcb, 0xa0, 0x86, 0x6f,
+	0x7f, 0xaf, 0x6d, 0xe3, 0x6a, 0x6d, 0x1b, 0x7f, 0xd7, 0xb6, 0xf1, 0x63, 0x63, 0xd7, 0xae, 0x36,
+	0x76, 0xed, 0xcf, 0xc6, 0xae, 0x7d, 0x75, 0xa7, 0x42, 0x07, 0x8b, 0xb1, 0xe3, 0xcb, 0xd0, 0xc5,
+	0x87, 0x8c, 0x1f, 0x7e, 0xc0, 0x45, 0xe4, 0xae, 0x76, 0x5f, 0xb5, 0xbe, 0x8c, 0x41, 0x8d, 0x9b,
+	0xf8, 0x98, 0x9f, 0xff, 0x1b, 0x00, 0x0c, 0x16, 0x21, 0x21, 0x31, 0x04, 0x00, 0x00,
 }
 
 func (m *Params) Marshal() (dAtA []byte, err error) {
@@ -263,6 +393,76 @@ func (m *Params) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *VerifierNonceRecord) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *VerifierNonceRecord) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *VerifierNonceRecord) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.LastNonce != 0 {
+		i = encodeVarintGenesis(dAtA, i, uint64(m.LastNonce))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.VerifierPubkey) > 0 {
+		i -= len(m.VerifierPubkey)
+		copy(dAtA[i:], m.VerifierPubkey)
+		i = encodeVarintGenesis(dAtA, i, uint64(len(m.VerifierPubkey)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *BlockHashRecord) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *BlockHashRecord) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *BlockHashRecord) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.BlockHash) > 0 {
+		i -= len(m.BlockHash)
+		copy(dAtA[i:], m.BlockHash)
+		i = encodeVarintGenesis(dAtA, i, uint64(len(m.BlockHash)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Height != 0 {
+		i = encodeVarintGenesis(dAtA, i, uint64(m.Height))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *GenesisState) Marshal() (dAtA []byte, err error) {
 	size := m.Size()
 	dAtA = make([]byte, size)
@@ -283,6 +483,34 @@ func (m *GenesisState) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.RecentBlockHashes) > 0 {
+		for iNdEx := len(m.RecentBlockHashes) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.RecentBlockHashes[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintGenesis(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x42
+		}
+	}
+	if len(m.VerifierNonces) > 0 {
+		for iNdEx := len(m.VerifierNonces) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.VerifierNonces[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintGenesis(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x3a
+		}
+	}
 	if len(m.Disputes) > 0 {
 		for iNdEx := len(m.Disputes) - 1; iNdEx >= 0; iNdEx-- {
 			{
@@ -401,6 +629,38 @@ func (m *Params) Size() (n int) {
 	return n
 }
 
+func (m *VerifierNonceRecord) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.VerifierPubkey)
+	if l > 0 {
+		n += 1 + l + sovGenesis(uint64(l))
+	}
+	if m.LastNonce != 0 {
+		n += 1 + sovGenesis(uint64(m.LastNonce))
+	}
+	return n
+}
+
+func (m *BlockHashRecord) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Height != 0 {
+		n += 1 + sovGenesis(uint64(m.Height))
+	}
+	l = len(m.BlockHash)
+	if l > 0 {
+		n += 1 + l + sovGenesis(uint64(l))
+	}
+	return n
+}
+
 func (m *GenesisState) Size() (n int) {
 	if m == nil {
 		return 0
@@ -437,6 +697,18 @@ func (m *GenesisState) Size() (n int) {
 	}
 	if len(m.Disputes) > 0 {
 		for _, e := range m.Disputes {
+			l = e.Size()
+			n += 1 + l + sovGenesis(uint64(l))
+		}
+	}
+	if len(m.VerifierNonces) > 0 {
+		for _, e := range m.VerifierNonces {
+			l = e.Size()
+			n += 1 + l + sovGenesis(uint64(l))
+		}
+	}
+	if len(m.RecentBlockHashes) > 0 {
+		for _, e := range m.RecentBlockHashes {
 			l = e.Size()
 			n += 1 + l + sovGenesis(uint64(l))
 		}
@@ -568,6 +840,212 @@ func (m *Params) Unmarshal(dAtA []byte) error {
 					break
 				}
 			}
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGenesis(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGenesis
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *VerifierNonceRecord) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGenesis
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: VerifierNonceRecord: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: VerifierNonceRecord: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field VerifierPubkey", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGenesis
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return ErrInvalidLengthGenesis
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return ErrInvalidLengthGenesis
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.VerifierPubkey = append(m.VerifierPubkey[:0], dAtA[iNdEx:postIndex]...)
+			if m.VerifierPubkey == nil {
+				m.VerifierPubkey = []byte{}
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LastNonce", wireType)
+			}
+			m.LastNonce = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGenesis
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.LastNonce |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGenesis(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGenesis
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *BlockHashRecord) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGenesis
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: BlockHashRecord: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: BlockHashRecord: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Height", wireType)
+			}
+			m.Height = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGenesis
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Height |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BlockHash", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGenesis
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return ErrInvalidLengthGenesis
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return ErrInvalidLengthGenesis
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.BlockHash = append(m.BlockHash[:0], dAtA[iNdEx:postIndex]...)
+			if m.BlockHash == nil {
+				m.BlockHash = []byte{}
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipGenesis(dAtA[iNdEx:])
@@ -821,6 +1299,74 @@ func (m *GenesisState) Unmarshal(dAtA []byte) error {
 			}
 			m.Disputes = append(m.Disputes, &DisputeRecord{})
 			if err := m.Disputes[len(m.Disputes)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field VerifierNonces", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGenesis
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthGenesis
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthGenesis
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.VerifierNonces = append(m.VerifierNonces, &VerifierNonceRecord{})
+			if err := m.VerifierNonces[len(m.VerifierNonces)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RecentBlockHashes", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGenesis
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthGenesis
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthGenesis
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.RecentBlockHashes = append(m.RecentBlockHashes, &BlockHashRecord{})
+			if err := m.RecentBlockHashes[len(m.RecentBlockHashes)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

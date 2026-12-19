@@ -37,6 +37,7 @@ func addr(b byte) string {
 type mockIdentity struct {
 	issuers     map[string]map[string]bool
 	controllers map[string]map[string]bool
+	payAddrs    map[string]string
 	authority   string
 }
 
@@ -58,8 +59,23 @@ func (m *mockIdentity) HasDid(_ sdk.Context, did string) (bool, error) {
 	return inIssuers || inControllers, nil
 }
 
+func (m *mockIdentity) MatchesPartyRef(_ sdk.Context, did, ref string) (bool, error) {
+	if did != "" && ref == did {
+		return true, nil
+	}
+	if m.payAddrs != nil && m.payAddrs[ref] == did {
+		return true, nil
+	}
+	return false, nil
+}
+
 type mockSettlement struct {
 	records map[string]*settlementtypes.SettlementRecord
+	paused  bool
+}
+
+func (m *mockSettlement) IsPaused(_ sdk.Context) (bool, error) {
+	return m.paused, nil
 }
 
 func (m *mockSettlement) GetSettlement(_ sdk.Context, id string) (*settlementtypes.SettlementRecord, bool, error) {
@@ -397,6 +413,37 @@ func TestTransferBlockedForNonTransferable(t *testing.T) {
 		Signer: addr(3), Definition: defBz, ActionSeq: 2, NewHolderDid: "did:pokd:holder2",
 	})
 	require.Error(t, err)
+}
+
+func TestTransferMarketRight(t *testing.T) {
+	k, ctx, _ := setup(t)
+	srv := keeper.NewMsgServerImpl(k)
+	defBz, _ := definition(t, func(d *pertypes.RightsDefinition) {
+		d.Classification = pertypes.ClassificationMarket
+		d.Profile = pertypes.ProfileRegulated
+		d.Category = pertypes.CategoryRevenue
+		d.Transferability = pertypes.IssuerApproved
+		d.Settlement = pertypes.SettlementRequirements{ProviderClass: "mock-bank", Currency: "USD", RequiresConfirmation: true}
+	})
+	id := issue(t, srv, ctx, addr(1), defBz)
+	activate(t, srv, ctx, defBz, 1)
+
+	// Holder initiates transfer -> enters PendingTransferTo awaiting issuer approval.
+	_, err := srv.TransferRight(srvContext(ctx), &types.MsgTransferRight{
+		Signer: addr(3), Definition: defBz, ActionSeq: 2, NewHolderDid: "did:pokd:holder2",
+	})
+	require.NoError(t, err)
+	rec, _, _ := k.GetRight(ctx, id)
+	require.Equal(t, "did:pokd:holder2", rec.PendingTransferTo)
+
+	// Issuer approves transfer -> completes handoff to holder2.
+	_, err = srv.ApproveTransfer(srvContext(ctx), &types.MsgApproveTransfer{
+		Signer: addr(1), RightsId: id, Approve: true,
+	})
+	require.NoError(t, err)
+	rec, _, _ = k.GetRight(ctx, id)
+	require.Equal(t, "did:pokd:holder2", rec.HolderRef)
+	require.Empty(t, rec.PendingTransferTo)
 }
 
 func TestDelegateAndExercise(t *testing.T) {

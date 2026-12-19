@@ -118,11 +118,13 @@ func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "OpenDispute", Use: "open-dispute"},
 				{RpcMethod: "Reconcile", Use: "reconcile"},
 				{RpcMethod: "UpdateParams", Use: "update-params"},
+				{RpcMethod: "RotateAuthority", Use: "rotate-authority"},
 			},
 		},
 		Query: &autocliv1.ServiceCommandDescriptor{
 			Service: "pokd.settlement.v1.Query",
 			RpcCommandOptions: []*autocliv1.RpcCommandOptions{
+				{RpcMethod: "Params", Use: "params"},
 				{RpcMethod: "Settlement", Use: "settlement [settlement-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "settlement_id"}}},
 				{RpcMethod: "Provider", Use: "provider [provider-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "provider_id"}}},
 			},

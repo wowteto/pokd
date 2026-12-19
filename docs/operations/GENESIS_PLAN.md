@@ -63,7 +63,7 @@ proves the mechanics; the real ceremony differs in custody and witnesses):
    (`scripts/localnet.ps1` Initialize-Network logic) with: authority =
    multisig address, bodies/members = named real people for
    protocol/security/oversight, mock providers **removed** (real PSP
-   provider records added only with contracted partners), PER-M disabled.
+   provider records added only with contracted partners).
 4. Publish genesis + derivation transcript; every validator independently
    verifies: chain-id, validator set/power sums, authority address, and that
    their own pubkey is present exactly once.

@@ -106,8 +106,27 @@ func (gs *GenesisState) Validate() error {
 		default:
 			return fmt.Errorf("identity: issuer %q has unknown status %q", issuer.Did, issuer.Status)
 		}
+		for _, pa := range issuer.PaymentAddresses {
+			if pa == nil {
+				return fmt.Errorf("identity: issuer %q nil payment address", issuer.Did)
+			}
+			if _, _, err := NormalizePaymentAddress(pa.Rail, pa.Address); err != nil {
+				return fmt.Errorf("identity: issuer %q: %w", issuer.Did, err)
+			}
+		}
 	}
 	seenParty := map[string]bool{}
+	seenPayAddr := map[string]string{}
+	for _, issuer := range gs.Issuers {
+		for _, pa := range issuer.PaymentAddresses {
+			r, a, _ := NormalizePaymentAddress(pa.Rail, pa.Address)
+			k := r + "\x00" + a
+			if owner, ok := seenPayAddr[k]; ok && owner != issuer.Did {
+				return fmt.Errorf("identity: duplicate payment address (%s, %s)", r, a)
+			}
+			seenPayAddr[k] = issuer.Did
+		}
+	}
 	for i, party := range gs.Parties {
 		if party == nil {
 			return fmt.Errorf("identity: parties[%d] is nil", i)
@@ -126,6 +145,20 @@ func (gs *GenesisState) Validate() error {
 			if _, err := sdk.AccAddressFromBech32(addr); err != nil {
 				return fmt.Errorf("identity: party %q controller invalid: %w", party.Did, err)
 			}
+		}
+		for _, pa := range party.PaymentAddresses {
+			if pa == nil {
+				return fmt.Errorf("identity: party %q nil payment address", party.Did)
+			}
+			r, a, err := NormalizePaymentAddress(pa.Rail, pa.Address)
+			if err != nil {
+				return fmt.Errorf("identity: party %q: %w", party.Did, err)
+			}
+			k := r + "\x00" + a
+			if owner, ok := seenPayAddr[k]; ok && owner != party.Did {
+				return fmt.Errorf("identity: duplicate payment address (%s, %s)", r, a)
+			}
+			seenPayAddr[k] = party.Did
 		}
 	}
 	return nil

@@ -20,11 +20,14 @@ func RegisterInterfaces(registry codectypes.InterfaceRegistry) {
 		&MsgRevokeRight{},
 		&MsgComposeRights{},
 		&MsgTransferRight{},
+		&MsgApproveTransfer{},
 		&MsgDelegateRight{},
 		&MsgRevokeDelegation{},
 		&MsgSuspendRight{},
 		&MsgResumeRight{},
 		&MsgSettleRight{},
+		&MsgUpdateParams{},
+		&MsgRotateAuthority{},
 	)
 	msgservice.RegisterMsgServiceDesc(registry, &_Msg_serviceDesc)
 }

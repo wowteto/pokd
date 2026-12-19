@@ -3,6 +3,7 @@ syntax = "proto3";
 package pokd.economics.v1;
 
 import "cosmos/msg/v1/msg.proto";
+import "pokd/economics/v1/economics.proto";
 
 option go_package = "github.com/pokd/pokd/chain/x/economics/types";
 
@@ -25,6 +26,8 @@ service Msg {
   rpc RevokeBadge(MsgRevokeBadge) returns (MsgRevokeBadgeResponse);
   rpc UpdateReputation(MsgUpdateReputation) returns (MsgUpdateReputationResponse);
   rpc EvaluateEligibility(MsgEvaluateEligibility) returns (MsgEvaluateEligibilityResponse);
+  rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
+  rpc RotateAuthority(MsgRotateAuthority) returns (MsgRotateAuthorityResponse);
 }
 
 message MsgRegisterBudget {
@@ -170,3 +173,18 @@ message MsgEvaluateEligibilityResponse {
   bool eligible = 1;
   uint64 proofs_count = 2;
 }
+
+message MsgUpdateParams {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  Params params = 2;
+}
+message MsgUpdateParamsResponse {}
+
+message MsgRotateAuthority {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string new_authority = 2;
+  string confirm_new_authority = 3;
+}
+message MsgRotateAuthorityResponse {}

@@ -8,10 +8,16 @@ option go_package = "github.com/pokd/pokd/chain/x/agent/types";
 
 // Query serves agent authorization state.
 service Query {
+  rpc Params(QueryParamsRequest) returns (QueryParamsResponse);
   rpc Agent(QueryAgentRequest) returns (QueryAgentResponse);
   rpc Delegation(QueryDelegationRequest) returns (QueryDelegationResponse);
   rpc AuditByAgent(QueryAuditByAgentRequest) returns (QueryAuditByAgentResponse);
   rpc ApprovalsByDelegation(QueryApprovalsByDelegationRequest) returns (QueryApprovalsByDelegationResponse);
+}
+
+message QueryParamsRequest {}
+message QueryParamsResponse {
+  Params params = 1;
 }
 
 message QueryAgentRequest {
@@ -30,6 +36,8 @@ message QueryDelegationResponse {
 
 message QueryAuditByAgentRequest {
   string agent_did = 1;
+  uint32 limit = 2;
+  string start_after = 3;
 }
 message QueryAuditByAgentResponse {
   repeated AuditRecord audit = 1;
@@ -37,6 +45,8 @@ message QueryAuditByAgentResponse {
 
 message QueryApprovalsByDelegationRequest {
   string delegation_id = 1;
+  uint32 limit = 2;
+  string start_after = 3;
 }
 message QueryApprovalsByDelegationResponse {
   repeated ApprovalRecord approvals = 1;

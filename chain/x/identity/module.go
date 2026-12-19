@@ -89,9 +89,10 @@ func (am AppModule) ExportGenesis(ctx sdk.Context, cdc codec.JSONCodec) json.Raw
 	return cdc.MustMarshalJSON(gs)
 }
 
-// RegisterServices registers the Msg service.
+// RegisterServices registers Msg and Query services.
 func (am AppModule) RegisterServices(cfg module.Configurator) {
 	types.RegisterMsgServer(cfg.MsgServer(), keeper.NewMsgServerImpl(am.keeper))
+	types.RegisterQueryServer(cfg.QueryServer(), keeper.NewQueryServer(am.keeper))
 }
 
 // ConsensusVersion returns the module consensus version.
@@ -103,7 +104,7 @@ func (AppModule) IsOnePerModuleType() {}
 // IsAppModule marks the type as an app module.
 func (AppModule) IsAppModule() {}
 
-// AutoCLIOptions exposes identity registration commands.
+// AutoCLIOptions exposes identity registration and query commands.
 func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 	return &autocliv1.ModuleOptions{
 		Tx: &autocliv1.ServiceCommandDescriptor{
@@ -112,6 +113,18 @@ func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "RegisterIssuer", Use: "register-issuer"},
 				{RpcMethod: "UpdateIssuerStatus", Use: "update-issuer-status"},
 				{RpcMethod: "RegisterParty", Use: "register-party"},
+				{RpcMethod: "BindPaymentAddress", Use: "bind-payment-address"},
+				{RpcMethod: "UpdateParams", Use: "update-params"},
+				{RpcMethod: "RotateAuthority", Use: "rotate-authority"},
+			},
+		},
+		Query: &autocliv1.ServiceCommandDescriptor{
+			Service: "pokd.identity.v1.Query",
+			RpcCommandOptions: []*autocliv1.RpcCommandOptions{
+				{RpcMethod: "Params", Use: "params"},
+				{RpcMethod: "Issuer", Use: "issuer [did]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "did"}}},
+				{RpcMethod: "Party", Use: "party [did]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "did"}}},
+				{RpcMethod: "PartyByPaymentAddress", Use: "party-by-payment-address [rail] [address]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "rail"}, {ProtoField: "address"}}},
 			},
 		},
 	}

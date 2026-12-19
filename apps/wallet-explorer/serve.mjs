@@ -3,10 +3,11 @@
 // Usage: node apps/wallet-explorer/serve.mjs [port]   (default 5173)
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
+import { extname, isAbsolute, join, normalize, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..");
+const root = resolve(join(fileURLToPath(new URL(".", import.meta.url)), "..", ".."));
+const host = process.env.HOST || "127.0.0.1";
 const port = Number(process.argv[2] || 5173);
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -19,11 +20,12 @@ const MIME = {
 
 const server = createServer(async (req, res) => {
   try {
-    let path = decodeURIComponent(new URL(req.url, "http://x").pathname);
-    if (path === "/") path = "/apps/wallet-explorer/index.html";
-    if (path.endsWith("/")) path += "index.html";
-    const filePath = normalize(join(root, path));
-    if (!filePath.startsWith(root)) throw new Error("forbidden");
+    let urlPath = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    if (urlPath === "/") urlPath = "/apps/wallet-explorer/index.html";
+    if (urlPath.endsWith("/")) urlPath += "index.html";
+    const filePath = resolve(root, "." + urlPath);
+    const rel = relative(root, filePath);
+    if (rel.startsWith("..") || isAbsolute(rel)) throw new Error("forbidden");
     const data = await readFile(filePath);
     res.writeHead(200, { "Content-Type": MIME[extname(filePath)] || "application/octet-stream", "Cache-Control": "no-store" });
     res.end(data);
@@ -32,4 +34,4 @@ const server = createServer(async (req, res) => {
     res.end("not found");
   }
 });
-server.listen(port, () => console.log(`POKD Wallet/Explorer at http://localhost:${port}/apps/wallet-explorer/`));
+server.listen(port, host, () => console.log(`POKD Wallet/Explorer at http://${host}:${port}/apps/wallet-explorer/`));

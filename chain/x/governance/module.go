@@ -127,11 +127,14 @@ func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "ExecuteProposal", Use: "execute-proposal"},
 				{RpcMethod: "EmergencySuspend", Use: "emergency-suspend"},
 				{RpcMethod: "RatifyEmergency", Use: "ratify-emergency"},
+				{RpcMethod: "UpdateParams", Use: "update-params"},
+				{RpcMethod: "RotateAuthority", Use: "rotate-authority"},
 			},
 		},
 		Query: &autocliv1.ServiceCommandDescriptor{
 			Service: "pokd.governance.v1.Query",
 			RpcCommandOptions: []*autocliv1.RpcCommandOptions{
+				{RpcMethod: "Params", Use: "params"},
 				{RpcMethod: "Body", Use: "body [body-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "body_id"}}},
 				{RpcMethod: "Member", Use: "member [did]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "did"}}},
 				{RpcMethod: "Proposal", Use: "proposal [proposal-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "proposal_id"}}},

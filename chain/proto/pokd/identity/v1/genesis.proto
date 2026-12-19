@@ -4,6 +4,12 @@ package pokd.identity.v1;
 
 option go_package = "github.com/pokd/pokd/chain/x/identity/types";
 
+// PaymentAddressBinding binds an external settlement address (e.g. evm 0x...) to a DID.
+message PaymentAddressBinding {
+  string rail = 1;
+  string address = 2;
+}
+
 // IssuerRecord is an authorized rights issuer.
 message IssuerRecord {
   string did = 1;
@@ -16,12 +22,14 @@ message IssuerRecord {
   // status is active, inactive or suspended.
   string status = 6;
   bytes legal_doc_hash = 7;
+  repeated PaymentAddressBinding payment_addresses = 8;
 }
 
 // PartyRecord binds a non-issuer DID (e.g. a rights holder) to controllers.
 message PartyRecord {
   string did = 1;
   repeated string controller_addresses = 2;
+  repeated PaymentAddressBinding payment_addresses = 3;
 }
 
 // Params are identity module parameters.

@@ -1,11 +1,17 @@
 package keeper
 
 import (
+	"context"
+	"sort"
+	"strings"
+
 	"cosmossdk.io/core/store"
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 
 	authoritytypes "github.com/pokd/pokd/chain/x/authority/types"
+	settlementtypes "github.com/pokd/pokd/chain/x/settlement/types"
 
 	"github.com/pokd/pokd/chain/x/governance/types"
 )
@@ -16,8 +22,21 @@ type AuthorityKeeper interface {
 	RemoveValidator(ctx sdk.Context, msg *authoritytypes.MsgRemoveValidator) error
 	UpdateValidatorPower(ctx sdk.Context, msg *authoritytypes.MsgUpdateValidatorPower) error
 	RotateConsensusKey(ctx sdk.Context, msg *authoritytypes.MsgRotateConsensusKey) error
+	UpdateParams(ctx sdk.Context, msg *authoritytypes.MsgUpdateParams) error
 	GetValidator(ctx sdk.Context, operatorID string) (*authoritytypes.ValidatorRecord, bool, error)
 	GetParams(ctx sdk.Context) (*authoritytypes.Params, error)
+}
+
+// UpgradeKeeper schedules and cancels coordinated binary upgrades.
+type UpgradeKeeper interface {
+	ScheduleUpgrade(ctx context.Context, plan upgradetypes.Plan) error
+	ClearUpgradePlan(ctx context.Context) error
+}
+
+// SettlementKeeper toggles emergency pause / updates settlement params via governance.
+type SettlementKeeper interface {
+	GetParams(ctx sdk.Context) (*settlementtypes.Params, error)
+	SetPaused(ctx sdk.Context, signer string, paused bool) error
 }
 
 // Keeper stores governance bodies, members, proposals and votes.
@@ -25,11 +44,25 @@ type Keeper struct {
 	storeService store.KVStoreService
 	cdc          codec.BinaryCodec
 	authority    AuthorityKeeper
+	upgrade      UpgradeKeeper
+	settlement   SettlementKeeper
 }
 
 // NewKeeper creates the governance keeper.
 func NewKeeper(storeService store.KVStoreService, cdc codec.BinaryCodec, authority AuthorityKeeper) Keeper {
 	return Keeper{storeService: storeService, cdc: cdc, authority: authority}
+}
+
+// WithUpgradeKeeper attaches x/upgrade coordination support.
+func (k Keeper) WithUpgradeKeeper(uk UpgradeKeeper) Keeper {
+	k.upgrade = uk
+	return k
+}
+
+// WithSettlementKeeper attaches x/settlement pause coordination support.
+func (k Keeper) WithSettlementKeeper(sk SettlementKeeper) Keeper {
+	k.settlement = sk
+	return k
 }
 
 func (k Keeper) GetParams(ctx sdk.Context) (*types.Params, error) {
@@ -247,6 +280,20 @@ func (k Keeper) setVote(ctx sdk.Context, v *types.VoteRecord) error {
 	return k.put(ctx, types.VoteKey(v.ProposalId, v.MemberDid), v)
 }
 
+func (k Keeper) GetEmergencySnapshot(ctx sdk.Context, proposalID string) (*types.EmergencySnapshotRecord, bool, error) {
+	s := &types.EmergencySnapshotRecord{}
+	found, err := k.get(ctx, types.EmergencySnapshotKey(proposalID), s)
+	return s, found, err
+}
+
+func (k Keeper) setEmergencySnapshot(ctx sdk.Context, s *types.EmergencySnapshotRecord) error {
+	return k.put(ctx, types.EmergencySnapshotKey(s.ProposalId), s)
+}
+
+func (k Keeper) deleteEmergencySnapshot(ctx sdk.Context, proposalID string) error {
+	return k.storeService.OpenKVStore(ctx).Delete(types.EmergencySnapshotKey(proposalID))
+}
+
 // --- genesis ---
 
 // InitGenesis writes governance state.
@@ -275,6 +322,19 @@ func (k Keeper) InitGenesis(ctx sdk.Context, gs *types.GenesisState) error {
 	for _, v := range gs.Votes {
 		if err := k.setVote(ctx, v); err != nil {
 			return err
+		}
+	}
+	for _, snap := range gs.EmergencySnapshots {
+		if err := k.setEmergencySnapshot(ctx, snap); err != nil {
+			return err
+		}
+	}
+	st := k.storeService.OpenKVStore(ctx)
+	for _, ev := range gs.EligibleVoters {
+		for _, did := range ev.MemberDids {
+			if err := st.Set(types.EligibleKey(ev.ProposalId, did), []byte{1}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -323,5 +383,56 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 	}); err != nil {
 		return nil, err
 	}
-	return &types.GenesisState{Params: params, Bodies: bodies, Members: members, Proposals: proposals, Votes: votes}, nil
+	snapshots := make([]*types.EmergencySnapshotRecord, 0)
+	if err := k.iterate(ctx, types.EmergencySnapshotKeyPref, func(bz []byte) error {
+		s := &types.EmergencySnapshotRecord{}
+		if err := k.cdc.Unmarshal(bz, s); err != nil {
+			return err
+		}
+		snapshots = append(snapshots, s)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	eligibleMap := map[string][]string{}
+	st := k.storeService.OpenKVStore(ctx)
+	it, err := st.Iterator(types.EligibleKeyPref, types.PrefixEndBytes(types.EligibleKeyPref))
+	if err != nil {
+		return nil, err
+	}
+	defer it.Close()
+	for ; it.Valid(); it.Next() {
+		raw := string(it.Key()[len(types.EligibleKeyPref):])
+		propID, rest, ok := strings.Cut(raw, "\x00")
+		if !ok {
+			continue
+		}
+		did := strings.TrimSuffix(rest, "\x00")
+		if propID != "" && did != "" {
+			eligibleMap[propID] = append(eligibleMap[propID], did)
+		}
+	}
+	propIDs := make([]string, 0, len(eligibleMap))
+	for pid := range eligibleMap {
+		propIDs = append(propIDs, pid)
+	}
+	sort.Strings(propIDs)
+	eligibleVoters := make([]*types.ProposalVoterSnapshot, 0, len(propIDs))
+	for _, pid := range propIDs {
+		dids := eligibleMap[pid]
+		sort.Strings(dids)
+		eligibleVoters = append(eligibleVoters, &types.ProposalVoterSnapshot{
+			ProposalId: pid,
+			MemberDids: dids,
+		})
+	}
+	return &types.GenesisState{
+		Params:             params,
+		Bodies:             bodies,
+		Members:            members,
+		Proposals:          proposals,
+		Votes:              votes,
+		EmergencySnapshots: snapshots,
+		EligibleVoters:     eligibleVoters,
+	}, nil
 }

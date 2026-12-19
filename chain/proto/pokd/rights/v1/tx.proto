@@ -3,6 +3,7 @@ syntax = "proto3";
 package pokd.rights.v1;
 
 import "cosmos/msg/v1/msg.proto";
+import "pokd/rights/v1/genesis.proto";
 
 option go_package = "github.com/pokd/pokd/chain/x/rights/types";
 
@@ -18,11 +19,14 @@ service Msg {
   rpc RevokeRight(MsgRevokeRight) returns (MsgRevokeRightResponse);
   rpc ComposeRights(MsgComposeRights) returns (MsgComposeRightsResponse);
   rpc TransferRight(MsgTransferRight) returns (MsgTransferRightResponse);
+  rpc ApproveTransfer(MsgApproveTransfer) returns (MsgApproveTransferResponse);
   rpc DelegateRight(MsgDelegateRight) returns (MsgDelegateRightResponse);
   rpc RevokeDelegation(MsgRevokeDelegation) returns (MsgRevokeDelegationResponse);
   rpc SuspendRight(MsgSuspendRight) returns (MsgSuspendRightResponse);
   rpc ResumeRight(MsgResumeRight) returns (MsgResumeRightResponse);
   rpc SettleRight(MsgSettleRight) returns (MsgSettleRightResponse);
+  rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
+  rpc RotateAuthority(MsgRotateAuthority) returns (MsgRotateAuthorityResponse);
 }
 
 message MsgIssueRight {
@@ -102,6 +106,14 @@ message MsgTransferRight {
 }
 message MsgTransferRightResponse {}
 
+message MsgApproveTransfer {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string rights_id = 2;
+  bool approve = 3;
+}
+message MsgApproveTransferResponse {}
+
 message MsgDelegateRight {
   option (cosmos.msg.v1.signer) = "signer";
   string signer = 1;
@@ -146,3 +158,18 @@ message MsgSettleRight {
   string settlement_id = 4;
 }
 message MsgSettleRightResponse {}
+
+message MsgUpdateParams {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  Params params = 2;
+}
+message MsgUpdateParamsResponse {}
+
+message MsgRotateAuthority {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string new_authority = 2;
+  string confirm_new_authority = 3;
+}
+message MsgRotateAuthorityResponse {}

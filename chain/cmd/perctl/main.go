@@ -41,6 +41,9 @@ func buildDefinition(args []string) {
 	holderKind := fs.String("holder-kind", "did", "did|commitment|predicate")
 	category := fs.String("category", "contribution", "rights category")
 	profile := fs.String("profile", "core", "core|contract|regulated")
+	classification := fs.String("classification", "", "PER-N|PER-S|PER-P|PER-G|PER-M")
+	transferability := fs.String("transferability", "non_transferable", "non_transferable|issuer_approved|free_with_policy")
+	providerClass := fs.String("provider-class", "mock-bank", "settlement provider class")
 	permissions := fs.String("permissions", "view,exercise", "comma separated permissions")
 	effectiveFrom := fs.Int64("effective-from", 1600000000, "unix seconds")
 	expiresAt := fs.Int64("expires-at", 0, "unix seconds, 0 = never")
@@ -62,11 +65,12 @@ func buildDefinition(args []string) {
 		Protocol:        pertypes.ProtocolVersion,
 		Issuer:          *issuer,
 		Holder:          pertypes.HolderRef{Kind: pertypes.HolderKind(*holderKind), Value: *holder},
+		Classification:  *classification,
 		Category:        pertypes.Category(*category),
 		Profile:         pertypes.Profile(*profile),
 		Permissions:     permissionsList(*permissions),
 		EffectiveFrom:   *effectiveFrom,
-		Transferability: pertypes.NonTransferable,
+		Transferability: pertypes.TransferabilityPolicy(*transferability),
 		Delegation:      pertypes.DelegationNone,
 		Revocation:      pertypes.RevocationPolicy{Revokers: splitList(*revokers), Unilateral: true},
 		Jurisdiction:    pertypes.Jurisdiction{Country: *jurisdiction},
@@ -91,7 +95,7 @@ func buildDefinition(args []string) {
 		}}
 	}
 	if def.Profile == pertypes.ProfileContract || def.Profile == pertypes.ProfileRegulated {
-		def.Settlement = pertypes.SettlementRequirements{ProviderClass: "mock-bank", Currency: "USD", RequiresConfirmation: true}
+		def.Settlement = pertypes.SettlementRequirements{ProviderClass: *providerClass, Currency: "USD", RequiresConfirmation: true}
 	}
 
 	if err := def.Validate(); err != nil {

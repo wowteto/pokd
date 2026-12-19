@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package pokd.identity.v1;
+
+import "pokd/identity/v1/genesis.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/identity/types";
+
+// Query serves identity registry state.
+service Query {
+  rpc Params(QueryParamsRequest) returns (QueryParamsResponse);
+  rpc Issuer(QueryIssuerRequest) returns (QueryIssuerResponse);
+  rpc Party(QueryPartyRequest) returns (QueryPartyResponse);
+  rpc PartyByPaymentAddress(QueryPartyByPaymentAddressRequest) returns (QueryPartyByPaymentAddressResponse);
+}
+
+message QueryParamsRequest {}
+message QueryParamsResponse {
+  Params params = 1;
+}
+
+message QueryIssuerRequest {
+  string did = 1;
+}
+message QueryIssuerResponse {
+  IssuerRecord issuer = 1;
+}
+
+message QueryPartyRequest {
+  string did = 1;
+}
+message QueryPartyResponse {
+  PartyRecord party = 1;
+}
+
+message QueryPartyByPaymentAddressRequest {
+  string rail = 1;
+  string address = 2;
+}
+message QueryPartyByPaymentAddressResponse {
+  string did = 1;
+}

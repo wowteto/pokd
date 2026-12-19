@@ -94,9 +94,10 @@ func (am AppModule) ExportGenesis(ctx sdk.Context, cdc codec.JSONCodec) json.Raw
 	return cdc.MustMarshalJSON(gs)
 }
 
-// RegisterServices registers the Msg service.
+// RegisterServices registers Msg and Query services.
 func (am AppModule) RegisterServices(cfg module.Configurator) {
 	types.RegisterMsgServer(cfg.MsgServer(), keeper.NewMsgServerImpl(am.keeper))
+	types.RegisterQueryServer(cfg.QueryServer(), keeper.NewQueryServer(am.keeper))
 }
 
 // EndBlock reconciles the desired validator set with CometBFT.
@@ -113,7 +114,7 @@ func (AppModule) IsOnePerModuleType() {}
 // IsAppModule marks the type as an app module.
 func (AppModule) IsAppModule() {}
 
-// AutoCLIOptions exposes the authority tx commands.
+// AutoCLIOptions exposes the authority tx and query commands.
 func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 	return &autocliv1.ModuleOptions{
 		Tx: &autocliv1.ServiceCommandDescriptor{
@@ -124,6 +125,17 @@ func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "UpdateValidatorPower", Use: "update-validator-power"},
 				{RpcMethod: "RotateConsensusKey", Use: "rotate-consensus-key"},
 				{RpcMethod: "RecordEquivocationEvidence", Use: "record-equivocation-evidence"},
+				{RpcMethod: "UpdateParams", Use: "update-params"},
+				{RpcMethod: "RotateAuthority", Use: "rotate-authority"},
+			},
+		},
+		Query: &autocliv1.ServiceCommandDescriptor{
+			Service: "pokd.authority.v1.Query",
+			RpcCommandOptions: []*autocliv1.RpcCommandOptions{
+				{RpcMethod: "Params", Use: "params"},
+				{RpcMethod: "Validator", Use: "validator [operator-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "operator_id"}}},
+				{RpcMethod: "Validators", Use: "validators"},
+				{RpcMethod: "EquivocationEvidence", Use: "equivocation-evidence [evidence-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "evidence_id"}}},
 			},
 		},
 	}

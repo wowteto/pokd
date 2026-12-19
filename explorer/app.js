@@ -22,28 +22,50 @@ function showError(err) {
   $("error").textContent = err && err.message ? err.message : String(err);
 }
 
+function el(tag, text, className) {
+  const n = document.createElement(tag);
+  if (className) n.className = className;
+  if (text !== undefined && text !== null) n.textContent = String(text);
+  return n;
+}
+
+function makeTable(headers, rows) {
+  const table = document.createElement("table");
+  const hdrTr = document.createElement("tr");
+  for (const h of headers) hdrTr.appendChild(el("th", h));
+  table.appendChild(hdrTr);
+  for (const cells of rows) {
+    const tr = document.createElement("tr");
+    for (const c of cells) tr.appendChild(c);
+    table.appendChild(tr);
+  }
+  return table;
+}
+
 async function refresh() {
   showError(null);
   try {
     const status = await rpc("status");
     const info = status.node_info || {};
     const sync = status.sync_info || {};
-    $("status").innerHTML =
-      `<table>` +
-      `<tr><th>Chain</th><td>${info.network || "-"}</td></tr>` +
-      `<tr><th>Latest height</th><td>${sync.latest_block_height || "-"}</td></tr>` +
-      `<tr><th>Catching up</th><td>${sync.catching_up ? "yes" : "no"}</td></tr>` +
-      `</table>`;
+    $("status").replaceChildren(
+      makeTable(
+        ["Field", "Value"],
+        [
+          [el("td", "Chain"), el("td", info.network || "-")],
+          [el("td", "Latest height"), el("td", sync.latest_block_height || "-")],
+          [el("td", "Catching up"), el("td", sync.catching_up ? "yes" : "no")],
+        ],
+      ),
+    );
 
     const { validators } = await rpc("validators");
-    const rows = (validators || [])
-      .map(
-        (v) =>
-          `<tr><td><code>${v.address}</code></td><td>${v.voting_power}</td><td>${v.name || ""}</td></tr>`
-      )
-      .join("");
-    $("validators").innerHTML =
-      `<table><tr><th>Address</th><th>Power</th><th>Name</th></tr>${rows}</table>`;
+    const vRows = (validators || []).map((v) => {
+      const addrTd = document.createElement("td");
+      addrTd.appendChild(el("code", v.address));
+      return [addrTd, el("td", v.voting_power), el("td", v.name || "")];
+    });
+    $("validators").replaceChildren(makeTable(["Address", "Power", "Name"], vRows));
   } catch (err) {
     showError(err);
   }

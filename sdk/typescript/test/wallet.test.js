@@ -72,3 +72,12 @@ test("keystore roundtrip and wrong password rejection", async () => {
   const imported = await importWallet("0000000000000000000000000000000000000000000000000000000000000001");
   assert.equal(imported.address, await privateKeyToAddress(new Uint8Array([...new Uint8Array(31), 1])));
 });
+
+test("bech32Decode rejects tampered checksum, mixed case, and bad hex", async () => {
+  const wallet = await createWallet("pokd");
+  const last = wallet.address[wallet.address.length - 1];
+  const bad = wallet.address.slice(0, -1) + (last === "q" ? "p" : "q");
+  assert.throws(() => bech32Decode(bad), /checksum/);
+  assert.throws(() => bech32Decode(wallet.address.slice(0, 6).toUpperCase() + wallet.address.slice(6)), /mixed case/);
+  await assert.rejects(() => importWallet("zzzz"));
+});

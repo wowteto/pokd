@@ -3,6 +3,7 @@ package keeper
 import (
 	"context"
 	"encoding/binary"
+	"strings"
 
 	"cosmossdk.io/core/store"
 	"github.com/cosmos/cosmos-sdk/codec"
@@ -127,17 +128,17 @@ func (k Keeper) setUsage(ctx sdk.Context, u *types.UsageRecord) error {
 	return k.storeService.OpenKVStore(ctx).Set(types.UsageKey(u.SponsorId, u.Epoch), bz)
 }
 
-// grantOutstanding returns the outstanding feegrant limit tracked for
+// grantOutstanding returns the last tracked feegrant limit baseline for
 // (sponsor, grantee) — zero if none (audit F-11).
 func (k Keeper) grantOutstanding(ctx sdk.Context, sponsorID, grantee string) (int64, error) {
 	bz, err := k.storeService.OpenKVStore(ctx).Get(types.GrantKey(sponsorID, grantee))
 	if err != nil || bz == nil {
 		return 0, err
 	}
-	if len(bz) != 8 {
+	if len(bz) < 8 {
 		return 0, nil
 	}
-	return int64(binary.BigEndian.Uint64(bz)), nil // #nosec G115 -- values written by setGrantOutstanding from validated non-negative spend limits
+	return int64(binary.BigEndian.Uint64(bz[:8])), nil // #nosec G115 -- values written by setGrantOutstanding from validated non-negative spend limits
 }
 
 func (k Keeper) setGrantOutstanding(ctx sdk.Context, sponsorID, grantee string, amount, expiryUnix int64) error {
@@ -151,12 +152,80 @@ func (k Keeper) deleteGrantOutstanding(ctx sdk.Context, sponsorID, grantee strin
 	return k.storeService.OpenKVStore(ctx).Delete(types.GrantKey(sponsorID, grantee))
 }
 
-// liveOutstanding derives outstanding allowances from live x/feegrant state
-// (audit R3-09): expired allowances no longer count, consumed/revoked ones
-// disappear automatically, and the derivation survives export/import because
-// x/feegrant allowances are part of exported genesis. Returns total and a
-// per-grantee map of unexpired limits.
-func (k Keeper) liveOutstanding(ctx sdk.Context, sponsor *types.SponsorRecord) (int64, map[string]int64, error) {
+func (k Keeper) GetAccountReserved(ctx sdk.Context, accountAddress string) (int64, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.AccountReservedKey(accountAddress))
+	if err != nil || len(bz) != 8 {
+		return 0, err
+	}
+	return int64(binary.BigEndian.Uint64(bz)), nil // #nosec G115 -- non-negative reserved budget encoded via setAccountReserved
+}
+
+func (k Keeper) setAccountReserved(ctx sdk.Context, accountAddress string, amount int64) error {
+	if amount < 0 {
+		amount = 0
+	}
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], uint64(amount)) // #nosec G115 -- non-negative reserved budget
+	return k.storeService.OpenKVStore(ctx).Set(types.AccountReservedKey(accountAddress), b[:])
+}
+
+func (k Keeper) addAccountReserved(ctx sdk.Context, accountAddress string, delta int64) error {
+	cur, err := k.GetAccountReserved(ctx, accountAddress)
+	if err != nil {
+		return err
+	}
+	return k.setAccountReserved(ctx, accountAddress, cur+delta)
+}
+
+func (k Keeper) releaseAccountReserved(ctx sdk.Context, accountAddress string, delta int64) error {
+	if delta <= 0 {
+		return nil
+	}
+	cur, err := k.GetAccountReserved(ctx, accountAddress)
+	if err != nil {
+		return err
+	}
+	next := cur - delta
+	if next < 0 {
+		next = 0
+	}
+	return k.setAccountReserved(ctx, accountAddress, next)
+}
+
+func (k Keeper) GetSyncedFeeSpent(ctx sdk.Context, sponsorID string) (int64, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.SyncedFeeKey(sponsorID))
+	if err != nil || len(bz) != 8 {
+		return 0, err
+	}
+	return int64(binary.BigEndian.Uint64(bz)), nil // #nosec G115 -- non-negative synced spend encoded via setSyncedFeeSpent
+}
+
+func (k Keeper) setSyncedFeeSpent(ctx sdk.Context, sponsorID string, amount int64) error {
+	if amount < 0 {
+		amount = 0
+	}
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], uint64(amount)) // #nosec G115 -- non-negative synced spend
+	return k.storeService.OpenKVStore(ctx).Set(types.SyncedFeeKey(sponsorID), b[:])
+}
+
+// effectiveSpent returns the greater of explicitly reported usage and observed
+// on-chain x/feegrant deductions so spent allowances can never be re-granted
+// while avoiding double-penalizing sponsors whose usage is reported explicitly.
+func (k Keeper) effectiveSpent(ctx sdk.Context, sponsor *types.SponsorRecord) (int64, error) {
+	synced, err := k.GetSyncedFeeSpent(ctx, sponsor.SponsorId)
+	if err != nil {
+		return 0, err
+	}
+	if synced > sponsor.SpentTotalUpokd {
+		return synced, nil
+	}
+	return sponsor.SpentTotalUpokd, nil
+}
+
+// syncSponsorFeeSpend inspects current feegrant spend limits against stored
+// per-grantee grant baselines and advances SyncedFeeSpent on spend decreases.
+func (k Keeper) syncSponsorFeeSpend(ctx sdk.Context, sponsor *types.SponsorRecord) (int64, map[string]int64, error) {
 	granter, err := sdk.AccAddressFromBech32(sponsor.AccountAddress)
 	if err != nil {
 		return 0, nil, err
@@ -172,27 +241,58 @@ func (k Keeper) liveOutstanding(ctx sdk.Context, sponsor *types.SponsorRecord) (
 		return 0, nil, err
 	}
 	now := ctx.BlockTime().Unix()
-	var total int64
+	var totalOutstanding int64
 	perGrantee := map[string]int64{}
+	liveAll := map[string]GrantInfo{}
 	for _, g := range grants {
+		liveAll[g.GranteeAddress] = g
 		if g.ExpiresAtUnix > 0 && g.ExpiresAtUnix <= now {
-			continue // expired: no longer outstanding
+			continue
 		}
 		if g.SpendLimitUpokd < 0 {
 			continue
 		}
-		// Overflow-checked accumulation against the sponsor budget scale.
-		if g.SpendLimitUpokd > sponsor.BudgetUpokd-total && total >= 0 {
-			// Sum already exceeds any sane budget; cap reporting at budget
-			// scale — the grant-time available computation will reject.
-			total = sponsor.BudgetUpokd
-			perGrantee[g.GranteeAddress] += g.SpendLimitUpokd
+		perGrantee[g.GranteeAddress] += g.SpendLimitUpokd
+		if g.SpendLimitUpokd > sponsor.BudgetUpokd-totalOutstanding && totalOutstanding >= 0 {
+			totalOutstanding = sponsor.BudgetUpokd
 			continue
 		}
-		total += g.SpendLimitUpokd
-		perGrantee[g.GranteeAddress] += g.SpendLimitUpokd
+		totalOutstanding += g.SpendLimitUpokd
 	}
-	return total, perGrantee, nil
+
+	synced, err := k.GetSyncedFeeSpent(ctx, sponsor.SponsorId)
+	if err != nil {
+		return 0, nil, err
+	}
+	var addedFeeSpend int64
+	for _, gStr := range sponsor.Grantees {
+		baseline, err := k.grantOutstanding(ctx, sponsor.SponsorId, gStr)
+		if err != nil || baseline <= 0 {
+			continue
+		}
+		info, exists := liveAll[gStr]
+		if exists && info.SpendLimitUpokd >= 0 && info.SpendLimitUpokd < baseline {
+			delta := baseline - info.SpendLimitUpokd
+			addedFeeSpend += delta
+			if err := k.setGrantOutstanding(ctx, sponsor.SponsorId, gStr, info.SpendLimitUpokd, info.ExpiresAtUnix); err != nil {
+				return 0, nil, err
+			}
+		} else if !exists {
+			// Allowance exhausted or removed by x/feegrant after spend -> mark delta.
+			addedFeeSpend += baseline
+			_ = k.deleteGrantOutstanding(ctx, sponsor.SponsorId, gStr)
+		}
+	}
+	if addedFeeSpend > 0 {
+		synced += addedFeeSpend
+		if synced > sponsor.BudgetUpokd {
+			synced = sponsor.BudgetUpokd
+		}
+		if err := k.setSyncedFeeSpent(ctx, sponsor.SponsorId, synced); err != nil {
+			return 0, nil, err
+		}
+	}
+	return totalOutstanding, perGrantee, nil
 }
 
 // InitGenesis writes the sponsorship state.
@@ -227,14 +327,47 @@ func (k Keeper) InitGenesis(ctx sdk.Context, gs *types.GenesisState) error {
 			}
 		}
 	}
+	st := k.storeService.OpenKVStore(ctx)
 	for _, u := range gs.Usages {
 		if err := k.setUsage(ctx, u); err != nil {
 			return err
 		}
-		// Rebuild usage-tx idempotency index (audit R3-10).
+		// Rebuild usage-tx idempotency index (audit R3-10 / legacy compatibility).
+		var eb [8]byte
+		binary.BigEndian.PutUint64(eb[:], u.Epoch)
 		for _, txHash := range u.TxHashes {
-			if err := k.storeService.OpenKVStore(ctx).Set(types.UsageTxKey(u.SponsorId, txHash), []byte{1}); err != nil {
+			if err := st.Set(types.UsageTxKey(u.SponsorId, txHash), eb[:]); err != nil {
 				return err
+			}
+		}
+	}
+	for _, utx := range gs.UsageTxs {
+		var eb [8]byte
+		binary.BigEndian.PutUint64(eb[:], utx.Epoch)
+		if err := st.Set(types.UsageTxKey(utx.SponsorId, utx.TxHash), eb[:]); err != nil {
+			return err
+		}
+	}
+	for _, rb := range gs.ReservedBudgets {
+		if err := k.setAccountReserved(ctx, rb.AccountAddress, rb.ReservedUpokd); err != nil {
+			return err
+		}
+	}
+	for _, gg := range gs.GranteeGrants {
+		if err := k.setGrantOutstanding(ctx, gg.SponsorId, gg.GranteeAddress, gg.GrantedUpokd, 0); err != nil {
+			return err
+		}
+	}
+	// If no explicit reserved_budgets were imported, derive safely from active sponsors.
+	if len(gs.ReservedBudgets) == 0 {
+		for _, s := range gs.Sponsors {
+			if s.Status == types.StatusActive {
+				rem := s.BudgetUpokd - s.SpentTotalUpokd
+				if rem > 0 {
+					if err := k.addAccountReserved(ctx, s.AccountAddress, rem); err != nil {
+						return err
+					}
+				}
 			}
 		}
 	}
@@ -280,7 +413,73 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 	if err := it.Close(); err != nil {
 		return nil, err
 	}
-	return &types.GenesisState{Params: params, Sponsors: sponsors, Usages: usages}, nil
+	usageTxs := make([]*types.UsageTxRecord, 0)
+	it, err = st.Iterator(types.UsageTxKeyPref, types.PrefixEndBytes(types.UsageTxKeyPref))
+	if err != nil {
+		return nil, err
+	}
+	for ; it.Valid(); it.Next() {
+		raw := string(it.Key()[len(types.UsageTxKeyPref):])
+		spID, txHash, ok := strings.Cut(raw, "\x00")
+		if !ok {
+			continue
+		}
+		var ep uint64
+		if len(it.Value()) == 8 {
+			ep = binary.BigEndian.Uint64(it.Value())
+		}
+		usageTxs = append(usageTxs, &types.UsageTxRecord{SponsorId: spID, Epoch: ep, TxHash: txHash})
+	}
+	if err := it.Close(); err != nil {
+		return nil, err
+	}
+	reservedBudgets := make([]*types.AccountReservedBudget, 0)
+	it, err = st.Iterator(types.AccountReservedKeyPref, types.PrefixEndBytes(types.AccountReservedKeyPref))
+	if err != nil {
+		return nil, err
+	}
+	for ; it.Valid(); it.Next() {
+		addr := string(it.Key()[len(types.AccountReservedKeyPref):])
+		if len(it.Value()) == 8 {
+			amt := int64(binary.BigEndian.Uint64(it.Value())) // #nosec G115
+			reservedBudgets = append(reservedBudgets, &types.AccountReservedBudget{
+				AccountAddress: addr,
+				ReservedUpokd:  amt,
+			})
+		}
+	}
+	if err := it.Close(); err != nil {
+		return nil, err
+	}
+	granteeGrants := make([]*types.GranteeGrantRecord, 0)
+	it, err = st.Iterator(types.GrantKeyPref, types.PrefixEndBytes(types.GrantKeyPref))
+	if err != nil {
+		return nil, err
+	}
+	for ; it.Valid(); it.Next() {
+		raw := string(it.Key()[len(types.GrantKeyPref):])
+		spID, gAddr, ok := strings.Cut(raw, "\x00")
+		if !ok || len(it.Value()) < 8 {
+			continue
+		}
+		amt := int64(binary.BigEndian.Uint64(it.Value()[:8])) // #nosec G115
+		granteeGrants = append(granteeGrants, &types.GranteeGrantRecord{
+			SponsorId:      spID,
+			GranteeAddress: gAddr,
+			GrantedUpokd:   amt,
+		})
+	}
+	if err := it.Close(); err != nil {
+		return nil, err
+	}
+	return &types.GenesisState{
+		Params:          params,
+		Sponsors:        sponsors,
+		Usages:          usages,
+		UsageTxs:        usageTxs,
+		ReservedBudgets: reservedBudgets,
+		GranteeGrants:   granteeGrants,
+	}, nil
 }
 
 // GrantFeeAllowance is implemented by the real feegrant keeper in app wiring via

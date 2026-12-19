@@ -204,8 +204,9 @@ func (s *Server) mutate(next http.HandlerFunc) http.HandlerFunc {
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("X-Content-Type-Options", "nosniff")
 				w.WriteHeader(rec.Status)
-				_, _ = w.Write([]byte(rec.Body))
+				_, _ = w.Write([]byte(rec.Body)) // #nosec G705 -- stored JSON response from prior mutate() call with nosniff+application/json
 				return
 			}
 		}

@@ -15,12 +15,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [chain, per, sdk/go, services/settlement-adapters, node/home]
+        module: [chain, per, sdk/go, services/settlement-adapters, node/home, services/reality]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26.x"
+          go-version: "1.27.x"
           cache-dependency-path: ${{ matrix.module }}/go.sum
       - name: Build and vet
         working-directory: ${{ matrix.module }}
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26.x"
+          go-version: "1.27.x"
       - name: Check formatting
         run: |
           unformatted=$(gofmt -l chain/app chain/cmd chain/x per sdk/go services node/home)
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26.x"
+          go-version: "1.27.x"
       - name: Install gosec
         run: go install github.com/securego/gosec/v2/cmd/gosec@latest
       - name: Scan chain hand-written code
@@ -63,7 +63,7 @@ jobs:
         run: gosec -exclude-generated ./app/... ./cmd/... ./x/...
       - name: Scan remaining Go modules
         run: |
-          for m in per sdk/go services/settlement-adapters node/home; do
+          for m in per sdk/go services/settlement-adapters node/home services/reality; do
             echo "== $m =="
             (cd "$m" && gosec -exclude-generated ./...)
           done
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26.x"
+          go-version: "1.27.x"
       - name: Build release binaries with checksums
         shell: pwsh
         run: ./scripts/build-release.ps1 -Version ci
@@ -106,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [chain, per, sdk/go, services/settlement-adapters, node/home]
+        module: [chain, per, sdk/go, services/settlement-adapters, node/home, services/reality]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

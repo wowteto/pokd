@@ -123,11 +123,14 @@ func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "LinkRevenueSettlement", Use: "link-revenue-settlement"},
 				{RpcMethod: "MarkRevenueSettled", Use: "mark-revenue-settled"},
 				{RpcMethod: "UpdatePerformance", Use: "update-performance"},
+				{RpcMethod: "UpdateParams", Use: "update-params"},
+				{RpcMethod: "RotateAuthority", Use: "rotate-authority"},
 			},
 		},
 		Query: &autocliv1.ServiceCommandDescriptor{
 			Service: "pokd.nodecapital.v1.Query",
 			RpcCommandOptions: []*autocliv1.RpcCommandOptions{
+				{RpcMethod: "Params", Use: "params"},
 				{RpcMethod: "Node", Use: "node [node-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "node_id"}}},
 				{RpcMethod: "Project", Use: "project [project-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "project_id"}}},
 				{RpcMethod: "Order", Use: "order [order-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "order_id"}}},

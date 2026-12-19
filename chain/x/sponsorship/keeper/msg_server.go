@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/hex"
 	"math/big"
 	"strings"
@@ -47,9 +48,14 @@ func (m msgServer) RegisterSponsor(ctx context.Context, msg *types.MsgRegisterSp
 		if err != nil {
 			return nil, errorsmod.Wrap(types.ErrInvalid, "invalid account_address")
 		}
+		alreadyReserved, err := m.GetAccountReserved(ctxSDK, msg.AccountAddress)
+		if err != nil {
+			return nil, err
+		}
+		requiredTotal := new(big.Int).Add(big.NewInt(alreadyReserved), big.NewInt(msg.BudgetUpokd))
 		balance := m.bank.GetBalance(ctxSDK, sponsorAddr, types.BaseDenom)
-		if balance.Amount.BigInt().Cmp(big.NewInt(msg.BudgetUpokd)) < 0 {
-			return nil, errorsmod.Wrap(types.ErrInvalid, "sponsor upokd balance is below budget_upokd")
+		if balance.Amount.BigInt().Cmp(requiredTotal) < 0 {
+			return nil, errorsmod.Wrap(types.ErrInvalid, "sponsor upokd balance is below total reserved + new budget_upokd")
 		}
 	}
 	if _, found, err := m.GetSponsor(ctxSDK, msg.SponsorId); err != nil {
@@ -68,6 +74,9 @@ func (m msgServer) RegisterSponsor(ctx context.Context, msg *types.MsgRegisterSp
 		Status:         types.StatusActive,
 	}
 	if err := m.setSponsor(ctxSDK, record); err != nil {
+		return nil, err
+	}
+	if err := m.addAccountReserved(ctxSDK, msg.AccountAddress, msg.BudgetUpokd); err != nil {
 		return nil, err
 	}
 	return &types.MsgRegisterSponsorResponse{}, nil
@@ -97,17 +106,19 @@ func (m msgServer) GrantSponsorship(ctx context.Context, msg *types.MsgGrantSpon
 	if msg.SpendLimitUpokd <= 0 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "spend limit must be positive")
 	}
-	// Audit F-11 + R3-09: outstanding allowances are derived LIVE from
-	// x/feegrant state (expired/consumed/revoked allowances drop out
-	// automatically; survives export/import via feegrant genesis).
-	// available = budget − spent − (outstanding − this grantee's existing
-	// allowance, which a re-grant replaces).
-	outstanding, perGrantee, err := m.liveOutstanding(ctxSDK, sponsor)
+	// Audit F-11 + R3-09: synchronize actual feegrant spend deltas BEFORE
+	// calculating available budget so spent allowances can never be re-granted
+	// without accounting against the sponsor's total budget.
+	outstanding, perGrantee, err := m.syncSponsorFeeSpend(ctxSDK, sponsor)
+	if err != nil {
+		return nil, err
+	}
+	effectiveSpent, err := m.effectiveSpent(ctxSDK, sponsor)
 	if err != nil {
 		return nil, err
 	}
 	existingForGrantee := perGrantee[msg.GranteeAddress]
-	available := sponsor.BudgetUpokd - sponsor.SpentTotalUpokd - (outstanding - existingForGrantee)
+	available := sponsor.BudgetUpokd - effectiveSpent - (outstanding - existingForGrantee)
 	if msg.SpendLimitUpokd > available {
 		return nil, errorsmod.Wrap(types.ErrBudget, "spend limit exceeds remaining budget")
 	}
@@ -164,6 +175,9 @@ func (m msgServer) RecordUsage(ctx context.Context, msg *types.MsgRecordUsage) (
 	if sponsor.Status != types.StatusActive {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "sponsor is not active")
 	}
+	if ctxSDK.BlockHeight() > sponsor.ExpiresHeight {
+		return nil, errorsmod.Wrap(types.ErrExpired, "sponsor expired")
+	}
 	if msg.AmountUpokd <= 0 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "amount must be positive")
 	}
@@ -195,6 +209,9 @@ func (m msgServer) RecordUsage(ctx context.Context, msg *types.MsgRecordUsage) (
 	if err := m.setSponsor(ctxSDK, sponsor); err != nil {
 		return nil, err
 	}
+	if err := m.releaseAccountReserved(ctxSDK, sponsor.AccountAddress, msg.AmountUpokd); err != nil {
+		return nil, err
+	}
 
 	usage, _, err := m.GetUsage(ctxSDK, sponsor.SponsorId, epoch)
 	if err != nil {
@@ -202,11 +219,12 @@ func (m msgServer) RecordUsage(ctx context.Context, msg *types.MsgRecordUsage) (
 	}
 	usage.SpentUpokd += msg.AmountUpokd
 	usage.TxCount++
-	usage.TxHashes = append(usage.TxHashes, msg.TxHash)
 	if err := m.setUsage(ctxSDK, usage); err != nil {
 		return nil, err
 	}
-	if err := m.storeService.OpenKVStore(ctxSDK).Set(types.UsageTxKey(sponsor.SponsorId, msg.TxHash), []byte{1}); err != nil {
+	var epBytes [8]byte
+	binary.BigEndian.PutUint64(epBytes[:], epoch)
+	if err := m.storeService.OpenKVStore(ctxSDK).Set(types.UsageTxKey(sponsor.SponsorId, msg.TxHash), epBytes[:]); err != nil {
 		return nil, err
 	}
 	return &types.MsgRecordUsageResponse{}, nil
@@ -234,6 +252,15 @@ func (m msgServer) RevokeSponsor(ctx context.Context, msg *types.MsgRevokeSponso
 	sponsor.Status = types.StatusRevoked
 	if err := m.setSponsor(ctxSDK, sponsor); err != nil {
 		return nil, err
+	}
+	effectiveSpent, err := m.effectiveSpent(ctxSDK, sponsor)
+	if err != nil {
+		return nil, err
+	}
+	if rem := sponsor.BudgetUpokd - effectiveSpent; rem > 0 {
+		if err := m.releaseAccountReserved(ctxSDK, sponsor.AccountAddress, rem); err != nil {
+			return nil, err
+		}
 	}
 	granter, err := sdk.AccAddressFromBech32(sponsor.AccountAddress)
 	if err != nil {
@@ -293,6 +320,54 @@ func (m msgServer) RevokeGrant(ctx context.Context, msg *types.MsgRevokeGrant) (
 		sdk.NewAttribute("grantee", msg.GranteeAddress),
 	)
 	return &types.MsgRevokeGrantResponse{}, nil
+}
+
+func (m msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams) (*types.MsgUpdateParamsResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	params, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Signer != params.Authority {
+		return nil, errorsmod.Wrapf(types.ErrUnauthorized, "expected %s", params.Authority)
+	}
+	if msg.Params == nil || msg.Params.Authority != params.Authority {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "params.authority must equal current authority; use RotateAuthority")
+	}
+	if err := msg.Params.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	if err := m.setParams(ctxSDK, msg.Params); err != nil {
+		return nil, err
+	}
+	return &types.MsgUpdateParamsResponse{}, nil
+}
+
+func (m msgServer) RotateAuthority(ctx context.Context, msg *types.MsgRotateAuthority) (*types.MsgRotateAuthorityResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	params, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Signer != params.Authority {
+		return nil, errorsmod.Wrapf(types.ErrUnauthorized, "expected %s", params.Authority)
+	}
+	if msg.NewAuthority == "" || msg.NewAuthority != msg.ConfirmNewAuthority || msg.NewAuthority == msg.Signer {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "invalid new_authority confirmation")
+	}
+	next := *params
+	next.Authority = msg.NewAuthority
+	if err := next.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	if err := m.setParams(ctxSDK, &next); err != nil {
+		return nil, err
+	}
+	emit(ctxSDK, "sponsorship_authority_rotated",
+		sdk.NewAttribute("old_authority", msg.Signer),
+		sdk.NewAttribute("new_authority", msg.NewAuthority),
+	)
+	return &types.MsgRotateAuthorityResponse{}, nil
 }
 
 func appendUnique(list []string, item string) []string {

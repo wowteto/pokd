@@ -62,3 +62,24 @@ message Params {
   int64 timelock_blocks = 3;
   int64 emergency_duration_blocks = 4;
 }
+
+// EmergencySnapshotRecord captures pre-emergency state so expiry or non-ratification
+// deterministically restores prior validator/settlement state.
+message EmergencySnapshotRecord {
+  string proposal_id = 1;
+  string target_kind = 2;
+  string operator_id = 3;
+  bytes consensus_pubkey = 4;
+  int64 previous_power = 5;
+  string previous_moniker = 6;
+  string previous_metadata_hash = 7;
+  bool existed = 8;
+  bool previous_paused = 9;
+  int64 previous_max_settlement_amount = 10;
+}
+
+// ProposalVoterSnapshot persists eligible member DIDs across genesis export/import.
+message ProposalVoterSnapshot {
+  string proposal_id = 1;
+  repeated string member_dids = 2;
+}

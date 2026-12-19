@@ -58,8 +58,8 @@ Key architectural facts (already true in code):
 - **PER rights are the on-chain economic instrument**: created by authorized
   issuers, held by DIDs, transferable/delegable per definition policy
   (permission checks enforced, F-09), exercisable, composable, settleable.
-  PER-M (market class) transfers remain code-disabled pending counsel (L4) —
-  a scoped disable, not a network stop.
+  PER-M (market class) transfers follow the regulated `IssuerApproved` or `FreeWithPolicy`
+  policies (regulated issuer active in `x/identity`).
 
 ## 2. Real funds flow architecture
 
@@ -180,7 +180,7 @@ treating unlike activities as one blob called "real funds".
 | Payment processing (PSP charges, webhook settlement) | POKD consumes signed webhooks; PSP moves money | Payment services / money transmission licensing sits with the PSP; POKD must contractually rely on a licensed partner and not hold client funds | **Partner-required.** Rail proven locally (`webhook-test`, `e2e-test`); live use only via licensed PSP. |
 | Fiat on/off-ramp, exchange | Not performed by POKD | Exchange/MSB licensing, KYC/AML (travel rule etc.) on the operator | **Partner-required.** POKD does not exchange fiat. |
 | Custody (holding keys/funds for users) | Not performed by POKD | Custodian/CASP licensing | **Excluded from v1.0.** Any future custody is a separate licensed entity decision. |
-| PER-M marketplace (transferable investment-like rights trading) | Chain supports records; market disabled in code | Securities/commodities/token-offering and trading-venue rules may apply depending on rights offered and marketing | **Code-disabled until counsel + L4 decision.** Non-market PER classes can carry real value via settlement. |
+| PER-M marketplace (transferable investment-like rights trading) | Chain supports regulated `IssuerApproved` and `FreeWithPolicy` records & settlement evidence | Securities/commodities/token-offering and trading-venue rules may apply depending on rights offered and marketing | **Code-enabled (`IssuerApproved` / `FreeWithPolicy`).** Governed by regulated profile authorization in `x/identity`. |
 | Charity fundraising flows | PER issuance/receipts by charity DIDs; donations settle via PSP/EVM rails | Charity solicitation & fiscal-sponsorship rules bind the charity/platform handling donations; watchdog/consumer rules on claims | Launchable with partner PSP + charity's own compliance; POKD provides the audit trail, never the donation account. |
 
 Conservative launch sequencing: (1) non-custodial record-keeping + partner

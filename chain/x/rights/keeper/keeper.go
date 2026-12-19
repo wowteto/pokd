@@ -19,6 +19,7 @@ type IdentityKeeper interface {
 	IsController(ctx sdk.Context, did, addr string) (bool, error)
 	GetAuthority(ctx sdk.Context) (string, error)
 	HasDid(ctx sdk.Context, did string) (bool, error)
+	MatchesPartyRef(ctx sdk.Context, did, ref string) (bool, error)
 }
 
 // SettlementKeeper is the subset of x/settlement used for right settlement.
@@ -28,6 +29,7 @@ type SettlementKeeper interface {
 	// ConsumeSettlement claims a settlement for exactly one obligation
 	// globally (audit R3-04).
 	ConsumeSettlement(ctx sdk.Context, settlementID, consumerRef string) error
+	IsPaused(ctx sdk.Context) (bool, error)
 }
 
 // Keeper stores PER rights commitments and lifecycle state.
@@ -57,11 +59,7 @@ func (k Keeper) InitGenesis(ctx sdk.Context, gs *types.GenesisState) error {
 		return err
 	}
 	for _, r := range gs.Rights {
-		bz, err := k.cdc.Marshal(r)
-		if err != nil {
-			return err
-		}
-		if err := st.Set(types.RightKey(r.RightsId), bz); err != nil {
+		if err := k.setRight(ctx, r); err != nil {
 			return err
 		}
 	}
@@ -204,11 +202,28 @@ func (k Keeper) GetRight(ctx sdk.Context, rightsID string) (*types.RightsRecord,
 }
 
 func (k Keeper) setRight(ctx sdk.Context, r *types.RightsRecord) error {
+	st := k.storeService.OpenKVStore(ctx)
+	if oldBz, err := st.Get(types.RightKey(r.RightsId)); err == nil && oldBz != nil {
+		var old types.RightsRecord
+		if uerr := k.cdc.Unmarshal(oldBz, &old); uerr == nil && old.HolderRef != "" && old.HolderRef != r.HolderRef {
+			if derr := st.Delete(types.RightByHolderKey(old.HolderRef, r.RightsId)); derr != nil {
+				return derr
+			}
+		}
+	}
 	bz, err := k.cdc.Marshal(r)
 	if err != nil {
 		return err
 	}
-	return k.storeService.OpenKVStore(ctx).Set(types.RightKey(r.RightsId), bz)
+	if err := st.Set(types.RightKey(r.RightsId), bz); err != nil {
+		return err
+	}
+	if r.HolderRef != "" {
+		if err := st.Set(types.RightByHolderKey(r.HolderRef, r.RightsId), []byte(r.RightsId)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // GetComposition returns a composition record by aggregate id.
@@ -232,21 +247,36 @@ func (k Keeper) setComposition(ctx sdk.Context, c *types.CompositionRecord) erro
 	return k.storeService.OpenKVStore(ctx).Set(types.CompositionKey(c.AggregateId), bz)
 }
 
-// GetRightsByHolder returns rights whose current holder matches holderRef.
+// GetRightsByHolder returns rights whose current holder matches holderRef using
+// the secondary RightByHolder index (avoiding an O(N) full KV store scan).
 func (k Keeper) GetRightsByHolder(ctx sdk.Context, holderRef string) ([]*types.RightsRecord, error) {
+	return k.GetRightsByHolderPaginated(ctx, holderRef, "", 0)
+}
+
+// GetRightsByHolderPaginated returns a bounded page of rights held by holderRef.
+func (k Keeper) GetRightsByHolderPaginated(ctx sdk.Context, holderRef, startAfter string, limit int) ([]*types.RightsRecord, error) {
+	prefix := types.RightByHolderPrefix(holderRef)
 	out := make([]*types.RightsRecord, 0)
-	it, err := k.storeService.OpenKVStore(ctx).Iterator(types.RightKeyPrefix, types.PrefixEndBytes(types.RightKeyPrefix))
+	it, err := k.storeService.OpenKVStore(ctx).Iterator(prefix, types.PrefixEndBytes(prefix))
 	if err != nil {
 		return nil, err
 	}
 	defer it.Close()
 	for ; it.Valid(); it.Next() {
-		r := &types.RightsRecord{}
-		if err := k.cdc.Unmarshal(it.Value(), r); err != nil {
+		rightsID := string(it.Value())
+		if startAfter != "" && rightsID <= startAfter {
+			continue
+		}
+		r, found, err := k.GetRight(ctx, rightsID)
+		if err != nil {
 			return nil, err
 		}
-		if r.HolderRef == holderRef {
-			out = append(out, r)
+		if !found || r.HolderRef != holderRef {
+			continue
+		}
+		out = append(out, r)
+		if limit > 0 && len(out) >= limit {
+			break
 		}
 	}
 	return out, nil
@@ -270,44 +300,68 @@ func (k Keeper) setDelegation(ctx sdk.Context, d *types.DelegationRecord) error 
 	if err != nil {
 		return err
 	}
-	return k.storeService.OpenKVStore(ctx).Set(types.DelegationKey(d.DelegationId), bz)
+	st := k.storeService.OpenKVStore(ctx)
+	if err := st.Set(types.DelegationKey(d.DelegationId), bz); err != nil {
+		return err
+	}
+	if d.RightsId != "" {
+		if err := st.Set(types.DelegationByRightKey(d.RightsId, d.DelegationId), []byte(d.DelegationId)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// GetActiveDelegationFor returns an active delegation from holder to delegate
-// for a right, or nil if none exists.
+// GetActiveDelegation returns an active delegation for (rightsID, delegateDID) using
+// the secondary DelegationByRight index.
 func (k Keeper) GetActiveDelegation(ctx sdk.Context, rightsID, delegateDID string) (*types.DelegationRecord, bool, error) {
-	it, err := k.storeService.OpenKVStore(ctx).Iterator(types.DelegationKeyPrefix, types.PrefixEndBytes(types.DelegationKeyPrefix))
+	prefix := types.DelegationByRightPrefix(rightsID)
+	it, err := k.storeService.OpenKVStore(ctx).Iterator(prefix, types.PrefixEndBytes(prefix))
 	if err != nil {
 		return nil, false, err
 	}
 	defer it.Close()
 	for ; it.Valid(); it.Next() {
-		d := &types.DelegationRecord{}
-		if err := k.cdc.Unmarshal(it.Value(), d); err != nil {
+		d, found, err := k.GetDelegation(ctx, string(it.Value()))
+		if err != nil {
 			return nil, false, err
 		}
-		if d.RightsId == rightsID && d.DelegateDid == delegateDID && d.Status == types.DelegationActive {
+		if found && d.RightsId == rightsID && d.DelegateDid == delegateDID && d.Status == types.DelegationActive {
 			return d, true, nil
 		}
 	}
 	return nil, false, nil
 }
 
-// GetDelegationsForRight returns all delegations for a right.
+// GetDelegationsForRight returns all delegations for a right via secondary index.
 func (k Keeper) GetDelegationsForRight(ctx sdk.Context, rightsID string) ([]*types.DelegationRecord, error) {
-	it, err := k.storeService.OpenKVStore(ctx).Iterator(types.DelegationKeyPrefix, types.PrefixEndBytes(types.DelegationKeyPrefix))
+	return k.GetDelegationsForRightPaginated(ctx, rightsID, "", 0)
+}
+
+// GetDelegationsForRightPaginated returns a bounded page of delegations for a right.
+func (k Keeper) GetDelegationsForRightPaginated(ctx sdk.Context, rightsID, startAfter string, limit int) ([]*types.DelegationRecord, error) {
+	prefix := types.DelegationByRightPrefix(rightsID)
+	it, err := k.storeService.OpenKVStore(ctx).Iterator(prefix, types.PrefixEndBytes(prefix))
 	if err != nil {
 		return nil, err
 	}
 	defer it.Close()
 	out := make([]*types.DelegationRecord, 0)
 	for ; it.Valid(); it.Next() {
-		d := &types.DelegationRecord{}
-		if err := k.cdc.Unmarshal(it.Value(), d); err != nil {
+		delID := string(it.Value())
+		if startAfter != "" && delID <= startAfter {
+			continue
+		}
+		d, found, err := k.GetDelegation(ctx, delID)
+		if err != nil {
 			return nil, err
 		}
-		if d.RightsId == rightsID {
-			out = append(out, d)
+		if !found || d.RightsId != rightsID {
+			continue
+		}
+		out = append(out, d)
+		if limit > 0 && len(out) >= limit {
+			break
 		}
 	}
 	return out, nil
@@ -326,6 +380,14 @@ func (k Keeper) GetParams(ctx sdk.Context) (*types.Params, error) {
 		}
 	}
 	return params, nil
+}
+
+func (k Keeper) setParams(ctx sdk.Context, p *types.Params) error {
+	bz, err := k.cdc.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return k.storeService.OpenKVStore(ctx).Set(types.ParamsKey, bz)
 }
 
 // GetAuthority returns the rights authority address.

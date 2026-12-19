@@ -115,11 +115,14 @@ func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "RecordUsage", Use: "record-usage"},
 				{RpcMethod: "RevokeSponsor", Use: "revoke-sponsor"},
 				{RpcMethod: "RevokeGrant", Use: "revoke-grant"},
+				{RpcMethod: "UpdateParams", Use: "update-params"},
+				{RpcMethod: "RotateAuthority", Use: "rotate-authority"},
 			},
 		},
 		Query: &autocliv1.ServiceCommandDescriptor{
 			Service: "pokd.sponsorship.v1.Query",
 			RpcCommandOptions: []*autocliv1.RpcCommandOptions{
+				{RpcMethod: "Params", Use: "params"},
 				{RpcMethod: "Sponsor", Use: "sponsor [sponsor-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "sponsor_id"}}},
 				{RpcMethod: "Usage", Use: "usage [sponsor-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "sponsor_id"}}},
 			},

@@ -6,9 +6,29 @@ import "pokd/sponsorship/v1/sponsorship.proto";
 
 option go_package = "github.com/pokd/pokd/chain/x/sponsorship/types";
 
+message UsageTxRecord {
+  string sponsor_id = 1;
+  uint64 epoch = 2;
+  string tx_hash = 3;
+}
+
+message AccountReservedBudget {
+  string account_address = 1;
+  int64 reserved_upokd = 2;
+}
+
+message GranteeGrantRecord {
+  string sponsor_id = 1;
+  string grantee_address = 2;
+  int64 granted_upokd = 3;
+}
+
 // GenesisState is the initial sponsorship state.
 message GenesisState {
   Params params = 1;
   repeated SponsorRecord sponsors = 2;
   repeated UsageRecord usages = 3;
+  repeated UsageTxRecord usage_txs = 4;
+  repeated AccountReservedBudget reserved_budgets = 5;
+  repeated GranteeGrantRecord grantee_grants = 6;
 }

@@ -129,3 +129,60 @@ func TestEVMExactPayerBinding(t *testing.T) {
 		t.Fatal("expected exact-amount rejection")
 	}
 }
+
+func TestEVMERC20TransferAndChainIDAndHTTPStatus(t *testing.T) {
+	usdcContract := "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+	payer := "0x1111111111111111111111111111111111111111"
+	payee := "0x2222222222222222222222222222222222222222"
+	payerTopic := "0x0000000000000000000000001111111111111111111111111111111111111111"
+	payeeTopic := "0x0000000000000000000000002222222222222222222222222222222222222222"
+	wrongPayeeTopic := "0x0000000000000000000000003333333333333333333333333333333333333333"
+	// 5000000 (5 USDC in 6 decimals) = 0x4c4b40
+	amountData := "0x00000000000000000000000000000000000000000000000000000000004c4b40"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Method string `json:"method"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "eth_chainId":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0x1"}`))
+		case "eth_blockNumber":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0x70"}`))
+		case "eth_getTransactionByHash":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"hash":"0xerc","from":"` + payer + `","to":"` + usdcContract + `","value":"0x0"}}`))
+		case "eth_getTransactionReceipt":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"status":"0x1","to":"` + usdcContract + `","from":"` + payer + `","blockNumber":"0x64","logs":[{"address":"` + usdcContract + `","topics":["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef","` + payerTopic + `","` + wrongPayeeTopic + `"],"data":"` + amountData + `"},{"address":"` + usdcContract + `","topics":["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef","` + payerTopic + `","` + payeeTopic + `"],"data":"` + amountData + `"}]}}`))
+		}
+	}))
+	defer srv.Close()
+
+	v := adapter.NewEVMVerifier(srv.URL)
+	if err := v.CheckChainID(context.Background(), "0x1"); err != nil {
+		t.Fatalf("CheckChainID(0x1): %v", err)
+	}
+	if err := v.CheckChainID(context.Background(), "0x2"); err == nil {
+		t.Fatal("expected chain ID mismatch rejection")
+	}
+	hash, err := v.VerifyERC20Transfer(context.Background(), "0xerc", usdcContract, payee, payer, big.NewInt(5000000), 12)
+	if err != nil {
+		t.Fatalf("VerifyERC20Transfer: %v", err)
+	}
+	if len(hash) != 32 {
+		t.Fatalf("expected 32-byte hash, got %d", len(hash))
+	}
+	// Too high confirmation requirement must fail.
+	if _, err := v.VerifyERC20Transfer(context.Background(), "0xerc", usdcContract, payee, payer, big.NewInt(5000000), 50); err == nil {
+		t.Fatal("expected insufficient confirmations rejection")
+	}
+
+	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "gateway down", http.StatusBadGateway)
+	}))
+	defer errSrv.Close()
+	if _, err := adapter.NewEVMVerifier(errSrv.URL).ChainID(context.Background()); err == nil {
+		t.Fatal("expected non-2xx HTTP error")
+	}
+}

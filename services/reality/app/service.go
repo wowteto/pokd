@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"time"
 
@@ -580,9 +581,6 @@ func (s *Service) CreateRight(ctx context.Context, in *domain.PERRight) (*domain
 	if err := domain.ValidateRightClass(in.RightClass); err != nil {
 		return nil, err
 	}
-	if in.RightClass == "PER_REGULATED" {
-		return nil, domain.ErrRegulatedDisabled
-	}
 	if in.Issuer == "" || in.SubjectObjectID == "" || in.RightType == "" {
 		return nil, fmt.Errorf("%w: issuer, subject_object_id and right_type required", domain.ErrValidation)
 	}
@@ -679,9 +677,15 @@ func (s *Service) AuthorizeRight(ctx context.Context, actor, id string) (*domain
 }
 
 func (s *Service) RevokeRight(ctx context.Context, actor, id string) (*domain.PERRight, error) {
+	if actor == "" {
+		return nil, fmt.Errorf("%w: actor DID required to revoke right", domain.ErrUnauthorized)
+	}
 	x, err := s.GetRight(id)
 	if err != nil {
 		return nil, err
+	}
+	if actor != x.Issuer {
+		return nil, fmt.Errorf("%w: only issuer can revoke right", domain.ErrForbidden)
 	}
 	if x.Status == "SETTLED" {
 		return nil, fmt.Errorf("%w: settled rights cannot be revoked", domain.ErrConflict)
@@ -697,11 +701,14 @@ func (s *Service) RevokeRight(ctx context.Context, actor, id string) (*domain.PE
 }
 
 func (s *Service) ExerciseRight(ctx context.Context, actor, id string) (*domain.PERRight, error) {
+	if actor == "" {
+		return nil, fmt.Errorf("%w: actor DID required to exercise right", domain.ErrUnauthorized)
+	}
 	x, err := s.GetRight(id)
 	if err != nil {
 		return nil, err
 	}
-	if actor != "" && x.Beneficiary != "" && actor != x.Beneficiary {
+	if x.Beneficiary != "" && actor != x.Beneficiary {
 		return nil, fmt.Errorf("%w: only beneficiary can exercise", domain.ErrForbidden)
 	}
 	if x.Status != "ACTIVE" {
@@ -718,9 +725,15 @@ func (s *Service) ExerciseRight(ctx context.Context, actor, id string) (*domain.
 }
 
 func (s *Service) SettleRight(ctx context.Context, actor, id string) (*domain.PERRight, error) {
+	if actor == "" {
+		return nil, fmt.Errorf("%w: actor DID required to settle right", domain.ErrUnauthorized)
+	}
 	x, err := s.GetRight(id)
 	if err != nil {
 		return nil, err
+	}
+	if actor != x.Issuer {
+		return nil, fmt.Errorf("%w: only issuer can settle right", domain.ErrForbidden)
 	}
 	if x.Status != "EXERCISED" {
 		return nil, fmt.Errorf("%w: right must be EXERCISED to settle (now %s)", domain.ErrConflict, x.Status)
@@ -831,10 +844,10 @@ func (s *Service) checkAgentPolicy(agent *domain.Agent, total int64, currency, c
 			monthSum += o.AskingPriceMinor
 		}
 	}
-	if p.DailyLimitMinor > 0 && daySum+total > p.DailyLimitMinor {
+	if p.DailyLimitMinor > 0 && (daySum > p.DailyLimitMinor || total > p.DailyLimitMinor-daySum) {
 		return fmt.Errorf("%w: exceeds dailySpendingLimit", domain.ErrForbidden)
 	}
-	if p.MonthlyLimitMinor > 0 && monthSum+total > p.MonthlyLimitMinor {
+	if p.MonthlyLimitMinor > 0 && (monthSum > p.MonthlyLimitMinor || total > p.MonthlyLimitMinor-monthSum) {
 		return fmt.Errorf("%w: exceeds monthlySpendingLimit", domain.ErrForbidden)
 	}
 	return nil
@@ -898,6 +911,9 @@ func (s *Service) CreateOrder(ctx context.Context, actor string, req CreateOrder
 	}
 	total := offer.PriceMinor
 	if offer.PricingModel == "PER_UNIT" {
+		if offer.PriceMinor > 0 && qty > math.MaxInt64/offer.PriceMinor {
+			return nil, nil, fmt.Errorf("%w: order total overflow", domain.ErrValidation)
+		}
 		total = offer.PriceMinor * qty
 	}
 	if req.QuoteID != "" {
@@ -908,8 +924,8 @@ func (s *Service) CreateOrder(ctx context.Context, actor string, req CreateOrder
 		if s.now().After(quote.ExpiresAt) {
 			return nil, nil, fmt.Errorf("%w: quote expired", domain.ErrConflict)
 		}
-		if quote.BuyerID != req.BuyerID || quote.Currency != offer.Currency {
-			return nil, nil, fmt.Errorf("%w: quote buyer/currency mismatch", domain.ErrValidation)
+		if quote.OfferID != offer.ID || quote.BuyerID != req.BuyerID || quote.Currency != offer.Currency {
+			return nil, nil, fmt.Errorf("%w: quote offer/buyer/currency mismatch", domain.ErrValidation)
 		}
 		total = quote.PriceMinor
 	}
@@ -922,8 +938,10 @@ func (s *Service) CreateOrder(ctx context.Context, actor string, req CreateOrder
 			return nil, nil, err
 		}
 		p := agent.Policy
-		if p.RequiredHumanApproval && p.ApprovalThresholdMinor > 0 && total > p.ApprovalThresholdMinor && !req.HumanApproved {
-			return nil, nil, fmt.Errorf("%w: human approval required above threshold", domain.ErrForbidden)
+		if p.RequiredHumanApproval && p.ApprovalThresholdMinor > 0 && total > p.ApprovalThresholdMinor {
+			if !req.HumanApproved || actor != agent.OwnerID {
+				return nil, nil, fmt.Errorf("%w: authenticated human approval from agent owner required above threshold", domain.ErrForbidden)
+			}
 		}
 	}
 	for _, rid := range req.RightIDs {

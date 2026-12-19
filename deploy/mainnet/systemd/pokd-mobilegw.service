@@ -1,0 +1,30 @@
+[Unit]
+Description=POKD Mobile Verification & External Settlement Gateway
+After=network-online.target pokdd-cosmovisor.service
+Wants=network-online.target
+
+[Service]
+User=pokd
+Group=pokd
+EnvironmentFile=/etc/pokd/mobilegw.env
+ExecStart=/usr/local/bin/mobilegw \
+  -pokdd=/usr/local/bin/pokdd \
+  -home=/var/lib/pokd/relayer \
+  -chain-id=pokd-mainnet-1 \
+  -node=tcp://127.0.0.1:26657 \
+  -rpc=http://127.0.0.1:26657 \
+  -listen=127.0.0.1:8080 \
+  -account=${POKD_RELAYER_ACCOUNT} \
+  -keyring-backend=os \
+  -fees=1000upokd \
+  -strict-webhooks \
+  -state-file=/var/lib/pokd/mobilegw-state.json
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pokd
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

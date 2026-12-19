@@ -16,6 +16,8 @@ service Msg {
   rpc UpdateValidatorPower(MsgUpdateValidatorPower) returns (MsgUpdateValidatorPowerResponse);
   rpc RotateConsensusKey(MsgRotateConsensusKey) returns (MsgRotateConsensusKeyResponse);
   rpc RecordEquivocationEvidence(MsgRecordEquivocationEvidence) returns (MsgRecordEquivocationEvidenceResponse);
+  rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
+  rpc RotateAuthority(MsgRotateAuthority) returns (MsgRotateAuthorityResponse);
 }
 
 message MsgAddValidator {
@@ -74,3 +76,22 @@ message MsgRecordEquivocationEvidence {
 message MsgRecordEquivocationEvidenceResponse {
   string evidence_id = 1;
 }
+
+message MsgUpdateParams {
+  option (cosmos.msg.v1.signer) = "authority";
+
+  string authority = 1;
+  Params params = 2;
+}
+
+message MsgUpdateParamsResponse {}
+
+message MsgRotateAuthority {
+  option (cosmos.msg.v1.signer) = "authority";
+
+  string authority = 1;
+  string new_authority = 2;
+  string confirm_new_authority = 3;
+}
+
+message MsgRotateAuthorityResponse {}

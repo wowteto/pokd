@@ -46,6 +46,9 @@ import (
 	feegrantkeeper "github.com/cosmos/cosmos-sdk/x/feegrant/keeper"
 	feegrantmodule "github.com/cosmos/cosmos-sdk/x/feegrant/module"
 	"github.com/cosmos/cosmos-sdk/x/tx/signing"
+	"github.com/cosmos/cosmos-sdk/x/upgrade"
+	upgradekeeper "github.com/cosmos/cosmos-sdk/x/upgrade/keeper"
+	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 	"github.com/cosmos/gogoproto/proto"
 
 	"github.com/pokd/pokd/chain/x/agent"
@@ -88,10 +91,12 @@ var (
 	_ runtime.AppI            = (*POKDApp)(nil)
 	_ servertypes.Application = (*POKDApp)(nil)
 
-	// maccPerms lists module account permissions. Milestone 1 only needs the fee
-	// collector; staking, distribution and governance accounts do not exist.
+	// maccPerms lists module account permissions. No staking or distribution
+	// module accounts exist; fee collector and governance hold non-transferable
+	// module addresses blocked by NonTransferableSendRestriction.
 	maccPerms = map[string][]string{
 		authtypes.FeeCollectorName: nil,
+		governancetypes.ModuleName: nil,
 	}
 )
 
@@ -127,6 +132,7 @@ type POKDApp struct {
 	AgentKeeper           agentkeeper.Keeper
 	GovernanceKeeper      governancekeeper.Keeper
 	NodeCapitalKeeper     nodecapitalkeeper.Keeper
+	UpgradeKeeper         *upgradekeeper.Keeper
 	ConsensusParamsKeeper consensusparamkeeper.Keeper
 
 	ModuleManager      *module.Manager
@@ -189,6 +195,7 @@ func NewPOKDApp(
 		agenttypes.StoreKey,
 		governancetypes.StoreKey,
 		nodecapitaltypes.StoreKey,
+		upgradetypes.StoreKey,
 		consensusparamtypes.StoreKey,
 	)
 
@@ -288,6 +295,17 @@ func NewPOKDApp(
 		appCodec,
 		app.AuthorityKeeper,
 	)
+	app.UpgradeKeeper = upgradekeeper.NewKeeper(
+		parseSkipUpgradeHeights(appOpts),
+		runtime.NewKVStoreService(keys[upgradetypes.StoreKey]),
+		appCodec,
+		resolveHomeDir(appOpts),
+		bApp,
+		GovernanceAuthorityAddress(),
+	)
+	app.GovernanceKeeper = app.GovernanceKeeper.
+		WithUpgradeKeeper(app.UpgradeKeeper).
+		WithSettlementKeeper(app.SettlementKeeper)
 	app.NodeCapitalKeeper = nodecapitalkeeper.NewKeeper(
 		runtime.NewKVStoreService(keys[nodecapitaltypes.StoreKey]),
 		appCodec,
@@ -310,6 +328,7 @@ func NewPOKDApp(
 		agent.NewAppModule(appCodec, app.AgentKeeper),
 		governance.NewAppModule(appCodec, app.GovernanceKeeper),
 		nodecapital.NewAppModule(appCodec, app.NodeCapitalKeeper),
+		upgrade.NewAppModule(app.UpgradeKeeper, app.AccountKeeper.AddressCodec()),
 		consensus.NewAppModule(appCodec, app.ConsensusParamsKeeper),
 	)
 
@@ -318,14 +337,18 @@ func NewPOKDApp(
 	app.BasicModuleManager.RegisterInterfaces(interfaceRegistry)
 
 	app.ModuleManager.SetOrderPreBlockers(
+		upgradetypes.ModuleName,
 		authtypes.ModuleName,
 	)
-	app.ModuleManager.SetOrderBeginBlockers()
+	app.ModuleManager.SetOrderBeginBlockers(
+		verificationtypes.ModuleName,
+	)
 	app.ModuleManager.SetOrderEndBlockers(
 		banktypes.ModuleName,
 		feegranttypes.ModuleName,
 		authoritytypes.ModuleName,
 		governancetypes.ModuleName,
+		verificationtypes.ModuleName,
 	)
 	app.ModuleManager.SetOrderInitGenesis(
 		authtypes.ModuleName,
@@ -341,6 +364,7 @@ func NewPOKDApp(
 		agenttypes.ModuleName,
 		governancetypes.ModuleName,
 		nodecapitaltypes.ModuleName,
+		upgradetypes.ModuleName,
 		consensusparamtypes.ModuleName,
 	)
 	app.ModuleManager.SetOrderExportGenesis(
@@ -358,6 +382,7 @@ func NewPOKDApp(
 		agenttypes.ModuleName,
 		governancetypes.ModuleName,
 		nodecapitaltypes.ModuleName,
+		upgradetypes.ModuleName,
 	)
 
 	app.configurator = module.NewConfigurator(app.appCodec, app.MsgServiceRouter(), app.GRPCQueryRouter())
@@ -368,10 +393,12 @@ func NewPOKDApp(
 
 	app.MountKVStores(keys)
 	app.SetInitChainer(app.InitChainer)
-	app.SetPreBlocker(app.PreBlocker())
+	app.SetPreBlocker(app.PreBlocker)
 	app.SetBeginBlocker(app.BeginBlocker)
 	app.SetEndBlocker(app.EndBlocker)
 	app.setAnteHandler(txConfig)
+	app.setupUpgradeHandlers()
+	app.setupUpgradeStoreLoaders()
 
 	if loadLatest {
 		if err := app.LoadLatestVersion(); err != nil {
@@ -462,6 +489,10 @@ func (app *POKDApp) Name() string { return appName }
 
 func (app *POKDApp) LegacyAmino() *codec.LegacyAmino { return app.legacyAmino }
 
+func (app *POKDApp) PreBlocker(ctx sdk.Context, _ *abci.RequestFinalizeBlock) (*sdk.ResponsePreBlock, error) {
+	return app.ModuleManager.PreBlock(ctx)
+}
+
 func (app *POKDApp) BeginBlocker(ctx sdk.Context) (sdk.BeginBlock, error) {
 	return app.ModuleManager.BeginBlock(ctx)
 }
@@ -481,6 +512,9 @@ func (app *POKDApp) InitChainer(ctx sdk.Context, req *abci.RequestInitChain) (*a
 	resp, err := app.ModuleManager.InitGenesis(ctx, app.appCodec, genesisState)
 	if err != nil {
 		return resp, err
+	}
+	if err := app.UpgradeKeeper.SetModuleVersionMap(ctx, app.ModuleManager.GetVersionMap()); err != nil {
+		return nil, err
 	}
 	// Compatibility marker: a completely empty IAVL store (feegrant has no
 	// genesis entries) writes an empty root value for every version, and

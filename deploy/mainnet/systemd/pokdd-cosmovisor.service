@@ -1,0 +1,25 @@
+[Unit]
+Description=POKD Sovereign L1 Validator/Sentry Node (Cosmovisor)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pokd
+Group=pokd
+Environment="DAEMON_NAME=pokdd"
+Environment="DAEMON_HOME=/var/lib/pokd/chain"
+Environment="DAEMON_ALLOW_DOWNLOAD_BINARIES=false"
+Environment="DAEMON_RESTART_AFTER_UPGRADE=true"
+Environment="UNSAFE_SKIP_BACKUP=false"
+ExecStart=/usr/local/bin/cosmovisor run start --home /var/lib/pokd/chain --minimum-gas-prices 0.0025upokd
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pokd/chain
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

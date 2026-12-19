@@ -304,15 +304,7 @@ func (s *Server) revokeRight(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) exerciseRight(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Actor string `json:"actor"`
-	}
-	_ = decodeJSON(r, &req)
-	actor := actorID(r)
-	if actor == "" {
-		actor = req.Actor
-	}
-	out, err := s.App.ExerciseRight(r.Context(), actor, r.PathValue("id"))
+	out, err := s.App.ExerciseRight(r.Context(), actorID(r), r.PathValue("id"))
 	if err != nil {
 		fail(w, err)
 		return

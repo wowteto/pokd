@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"context"
+	"math"
 
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -115,6 +116,9 @@ func (m msgServer) CreateDelegation(ctx context.Context, msg *types.MsgCreateDel
 		if parent.Status != types.DelegationActive {
 			return nil, errorsmod.Wrap(types.ErrUnauthorized, "parent delegation is not active")
 		}
+		if ctxSDK.BlockHeight() >= parent.ExpiresAtHeight {
+			return nil, errorsmod.Wrap(types.ErrExpired, "parent delegation expired")
+		}
 		if !subset(msg.AllowedOps, parent.AllowedOps) {
 			return nil, errorsmod.Wrap(types.ErrScope, "child ops exceed parent scope")
 		}
@@ -174,24 +178,33 @@ func (m msgServer) RevokeDelegation(ctx context.Context, msg *types.MsgRevokeDel
 	if err := m.setDelegation(ctxSDK, delegation); err != nil {
 		return nil, err
 	}
-	// Audit F-10: cascade — re-delegated children of a revoked parent lose
-	// their authority immediately (previously they kept executing).
-	all, err := m.GetAllDelegations(ctxSDK)
-	if err != nil {
-		return nil, err
-	}
-	revoked := map[string]bool{msg.DelegationId: true}
-	for changed := true; changed; {
-		changed = false
-		for _, child := range all {
-			if child.Status == types.DelegationActive && revoked[child.ParentDelegationId] {
+	// Audit F-10 + O(descendants) index traversal: cascade revocation via
+	// ChildDelegationKey without scanning the entire store.
+	queue := []string{msg.DelegationId}
+	visited := map[string]bool{msg.DelegationId: true}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		childIDs, err := m.GetChildDelegationIDs(ctxSDK, cur)
+		if err != nil {
+			return nil, err
+		}
+		for _, childID := range childIDs {
+			if visited[childID] {
+				continue
+			}
+			visited[childID] = true
+			child, found, err := m.GetDelegation(ctxSDK, childID)
+			if err != nil {
+				return nil, err
+			}
+			if found && child.Status == types.DelegationActive {
 				child.Status = types.DelegationRevoked
 				if err := m.setDelegation(ctxSDK, child); err != nil {
 					return nil, err
 				}
-				revoked[child.DelegationId] = true
-				changed = true
 			}
+			queue = append(queue, childID)
 		}
 	}
 	return &types.MsgRevokeDelegationResponse{}, nil
@@ -289,8 +302,14 @@ func (m msgServer) ExecuteAction(ctx context.Context, msg *types.MsgExecuteActio
 	if delegation.MaxAmountPerEpoch > 0 && (delegation.SpentInEpoch > delegation.MaxAmountPerEpoch || msg.Amount > delegation.MaxAmountPerEpoch-delegation.SpentInEpoch) {
 		return nil, errorsmod.Wrap(types.ErrLimit, "per-epoch limit exceeded")
 	}
+	if delegation.SpentInEpoch > math.MaxInt64-msg.Amount {
+		return nil, errorsmod.Wrap(types.ErrLimit, "epoch spend overflow")
+	}
 	if delegation.MaxOpsPerEpoch > 0 && delegation.OpsInEpoch >= delegation.MaxOpsPerEpoch {
 		return nil, errorsmod.Wrap(types.ErrLimit, "operation limit exceeded")
+	}
+	if delegation.OpsInEpoch == math.MaxInt64 {
+		return nil, errorsmod.Wrap(types.ErrLimit, "epoch op count overflow")
 	}
 
 	var approval *types.ApprovalRecord
@@ -362,8 +381,11 @@ func (m msgServer) loadActiveDelegation(ctx sdk.Context, delegationID, signer st
 	if err != nil {
 		return nil, nil, err
 	}
-	if !found || agent.ControllerAddress != signer {
-		return nil, nil, errorsmod.Wrap(types.ErrUnauthorized, "signer is not the agent controller")
+	if !found {
+		return nil, nil, errorsmod.Wrapf(types.ErrNotFound, "agent %s", delegation.AgentDid)
+	}
+	if err := m.requireController(ctx, delegation.AgentDid, signer); err != nil {
+		return nil, nil, err
 	}
 	if agent.Status != types.AgentActive {
 		return nil, nil, errorsmod.Wrap(types.ErrUnauthorized, "agent is not active")
@@ -376,9 +398,8 @@ func (m msgServer) loadActiveDelegation(ctx sdk.Context, delegationID, signer st
 		_ = m.setDelegation(ctx, delegation)
 		return nil, nil, errorsmod.Wrap(types.ErrExpired, delegation.DelegationId)
 	}
-	// Audit F-10: every ancestor must still be active — a child of a revoked
-	// or expired parent chain must not execute (defense in depth alongside
-	// cascade revocation). Depth-capped to survive any corrupt cycle.
+	// Audit F-10: every ancestor must still be active and unexpired — a child of
+	// a revoked or expired parent chain must not execute (defense in depth).
 	parentID := delegation.ParentDelegationId
 	for depth := 0; parentID != "" && depth < 32; depth++ {
 		parent, found, err := m.GetDelegation(ctx, parentID)
@@ -387,6 +408,9 @@ func (m msgServer) loadActiveDelegation(ctx sdk.Context, delegationID, signer st
 		}
 		if !found || parent.Status != types.DelegationActive {
 			return nil, nil, errorsmod.Wrap(types.ErrUnauthorized, "parent delegation is not active")
+		}
+		if ctx.BlockHeight() >= parent.ExpiresAtHeight {
+			return nil, nil, errorsmod.Wrapf(types.ErrExpired, "parent delegation %s expired", parent.DelegationId)
 		}
 		if parent.PrincipalDid != delegation.PrincipalDid {
 			return nil, nil, errorsmod.Wrap(types.ErrUnauthorized, "parent delegation principal mismatch")
@@ -430,4 +454,55 @@ func subset(child, parent []string) bool {
 
 func emit(ctx sdk.Context, eventType string, attrs ...sdk.Attribute) {
 	ctx.EventManager().EmitEvent(sdk.NewEvent(eventType, attrs...))
+}
+
+func (m msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams) (*types.MsgUpdateParamsResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	params, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Signer != params.Authority {
+		return nil, errorsmod.Wrapf(types.ErrUnauthorized, "expected %s", params.Authority)
+	}
+	if msg.Params == nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "params are required")
+	}
+	if msg.Params.Authority != "" && msg.Params.Authority != params.Authority {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "authority must be changed via MsgRotateAuthority")
+	}
+	updated := *msg.Params
+	updated.Authority = params.Authority
+	if err := updated.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	if err := m.setParams(ctxSDK, &updated); err != nil {
+		return nil, err
+	}
+	return &types.MsgUpdateParamsResponse{}, nil
+}
+
+func (m msgServer) RotateAuthority(ctx context.Context, msg *types.MsgRotateAuthority) (*types.MsgRotateAuthorityResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	params, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Signer != params.Authority {
+		return nil, errorsmod.Wrapf(types.ErrUnauthorized, "expected %s", params.Authority)
+	}
+	if msg.NewAuthority == "" || msg.NewAuthority != msg.ConfirmNewAuthority {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "new_authority and confirm_new_authority must match")
+	}
+	if _, err := sdk.AccAddressFromBech32(msg.NewAuthority); err != nil {
+		return nil, errorsmod.Wrapf(types.ErrInvalid, "invalid new_authority: %s", err)
+	}
+	params.Authority = msg.NewAuthority
+	if err := params.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	if err := m.setParams(ctxSDK, params); err != nil {
+		return nil, err
+	}
+	return &types.MsgRotateAuthorityResponse{}, nil
 }

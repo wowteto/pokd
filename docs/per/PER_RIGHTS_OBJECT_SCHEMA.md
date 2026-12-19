@@ -37,7 +37,6 @@ All v2 fields are optional (`omitempty`) so v1 definitions encode byte-identical
 | metadata_commitment | hash | v2 | Commitment to metadata bundle |
 
 Validation (chain + library): profile/category/classification consistency;
-PER-M ⇒ regulated profile and transferability ≠ free_with_policy (in-library);
-chain additionally rejects PER-M transfers while marketplace is disabled.
+PER-M ⇒ regulated profile (`IssuerApproved`, `FreeWithPolicy`, or `NonTransferable`).
 Divisible rights: only via multiple rights under one project (distinct ids);
 there is no fungible balance.

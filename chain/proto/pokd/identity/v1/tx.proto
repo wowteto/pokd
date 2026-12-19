@@ -3,6 +3,7 @@ syntax = "proto3";
 package pokd.identity.v1;
 
 import "cosmos/msg/v1/msg.proto";
+import "pokd/identity/v1/genesis.proto";
 
 option go_package = "github.com/pokd/pokd/chain/x/identity/types";
 
@@ -13,6 +14,9 @@ service Msg {
   rpc RegisterIssuer(MsgRegisterIssuer) returns (MsgRegisterIssuerResponse);
   rpc UpdateIssuerStatus(MsgUpdateIssuerStatus) returns (MsgUpdateIssuerStatusResponse);
   rpc RegisterParty(MsgRegisterParty) returns (MsgRegisterPartyResponse);
+  rpc BindPaymentAddress(MsgBindPaymentAddress) returns (MsgBindPaymentAddressResponse);
+  rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
+  rpc RotateAuthority(MsgRotateAuthority) returns (MsgRotateAuthorityResponse);
 }
 
 message MsgRegisterIssuer {
@@ -42,3 +46,27 @@ message MsgRegisterParty {
   repeated string controller_addresses = 3;
 }
 message MsgRegisterPartyResponse {}
+
+message MsgBindPaymentAddress {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string did = 2;
+  string rail = 3;
+  string address = 4;
+}
+message MsgBindPaymentAddressResponse {}
+
+message MsgUpdateParams {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  Params params = 2;
+}
+message MsgUpdateParamsResponse {}
+
+message MsgRotateAuthority {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string new_authority = 2;
+  string confirm_new_authority = 3;
+}
+message MsgRotateAuthorityResponse {}

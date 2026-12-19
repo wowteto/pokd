@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package pokd.authority.v1;
+
+import "pokd/authority/v1/genesis.proto";
+
+option go_package = "github.com/pokd/pokd/chain/x/authority/types";
+
+// Query serves consensus authority state.
+service Query {
+  rpc Params(QueryParamsRequest) returns (QueryParamsResponse);
+  rpc Validator(QueryValidatorRequest) returns (QueryValidatorResponse);
+  rpc Validators(QueryValidatorsRequest) returns (QueryValidatorsResponse);
+  rpc EquivocationEvidence(QueryEquivocationEvidenceRequest) returns (QueryEquivocationEvidenceResponse);
+}
+
+message QueryParamsRequest {}
+message QueryParamsResponse {
+  Params params = 1;
+}
+
+message QueryValidatorRequest {
+  string operator_id = 1;
+}
+message QueryValidatorResponse {
+  ValidatorRecord validator = 1;
+}
+
+message QueryValidatorsRequest {
+  uint32 limit = 1;
+  string start_after = 2;
+}
+message QueryValidatorsResponse {
+  repeated ValidatorRecord validators = 1;
+}
+
+message QueryEquivocationEvidenceRequest {
+  string evidence_id = 1;
+}
+message QueryEquivocationEvidenceResponse {
+  EquivocationEvidenceRecord evidence = 1;
+}

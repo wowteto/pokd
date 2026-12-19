@@ -10,7 +10,7 @@ Version: 3.0-draft. Extends `NODE_ECONOMIC_SECURITY.md`.
 | Unbacked payment claims | PER-S requires budget/contract refs in definition (funding_source, payment_formula) | per validation + economics issuance |
 | Guaranteed returns / fixed APR | No such fields/messages; docs + governance review | code search; legal gates |
 | Fake revenue / wash trading | Order→proof→acceptance trace; related-party disclosure policy | nodecapital flow tests |
-| Artificial valuation / fake volume | No price oracle; sandbox marketplace; PER-M transfers blocked | rights transfer gate |
+| Artificial valuation / fake volume | No price oracle; PER-M restricted to policy/issuer-authorized definitions | rights permission checks |
 | Referral pyramids | No referral inputs anywhere | msg schemas |
 | Duplicate task rewards | Unique proof ids; task state machine; single exercise | economics/verification tests |
 | Double settlement | Deterministic settlement ids; terminal settled; single link per revenue/reward | settlement + economics tests |

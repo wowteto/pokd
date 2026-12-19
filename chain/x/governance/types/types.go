@@ -2,6 +2,7 @@ package types
 
 import (
 	"fmt"
+	"strings"
 
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -43,6 +44,10 @@ const (
 	ActionAuthorityRemoveValidator = "authority_remove_validator"
 	ActionAuthorityUpdatePower     = "authority_update_power"
 	ActionAuthorityRotateKey       = "authority_rotate_key"
+	ActionAuthorityUpdateParams    = "authority_update_params"
+	ActionSettlementPause          = "settlement_pause"
+	ActionSoftwareUpgrade          = "software_upgrade"
+	ActionCancelUpgrade            = "cancel_upgrade"
 )
 
 // Security and oversight body ids used for emergency powers.
@@ -76,6 +81,9 @@ var (
 	// ActiveProposalKeyPref indexes proposals EndBlock must process
 	// (Voting/EmergencyActive), so EndBlock never scans finalized history.
 	ActiveProposalKeyPref = []byte{0x08}
+	// EmergencySnapshotKeyPref stores pre-emergency state for deterministic
+	// rollback upon expiration or oversight rejection.
+	EmergencySnapshotKeyPref = []byte{0x09}
 )
 
 // BodyKey returns the store key for a body.
@@ -117,6 +125,11 @@ func EligibleByProposalPrefix(proposalID string) []byte {
 // ActiveProposalKey returns the EndBlock index key for a proposal.
 func ActiveProposalKey(proposalID string) []byte {
 	return keyWithField(ActiveProposalKeyPref, proposalID)
+}
+
+// EmergencySnapshotKey returns the rollback snapshot key for an emergency proposal.
+func EmergencySnapshotKey(proposalID string) []byte {
+	return keyWithField(EmergencySnapshotKeyPref, proposalID)
 }
 
 func keyWithField(prefix []byte, field string) []byte {
@@ -208,6 +221,16 @@ func (gs *GenesisState) Validate() error {
 		}
 		proposals[p.ProposalId] = true
 	}
+	for i, s := range gs.EmergencySnapshots {
+		if s == nil || s.ProposalId == "" || !proposals[s.ProposalId] {
+			return fmt.Errorf("governance: emergency_snapshots[%d]: invalid", i)
+		}
+	}
+	for i, ev := range gs.EligibleVoters {
+		if ev == nil || ev.ProposalId == "" || !proposals[ev.ProposalId] {
+			return fmt.Errorf("governance: eligible_voters[%d]: invalid", i)
+		}
+	}
 	return nil
 }
 
@@ -215,8 +238,33 @@ func (gs *GenesisState) Validate() error {
 func ValidActionType(a string) bool {
 	switch a {
 	case ActionNone, ActionAuthorityAddValidator, ActionAuthorityRemoveValidator,
-		ActionAuthorityUpdatePower, ActionAuthorityRotateKey:
+		ActionAuthorityUpdatePower, ActionAuthorityRotateKey, ActionAuthorityUpdateParams,
+		ActionSettlementPause, ActionSoftwareUpgrade, ActionCancelUpgrade:
 		return true
 	}
 	return false
+}
+
+// BodyAllowsAction enforces body-level mandate separation so unrelated bodies
+// cannot submit consensus validator or binary upgrade proposals.
+func BodyAllowsAction(body *BodyRecord, actionType string) bool {
+	if body == nil {
+		return false
+	}
+	if actionType == ActionNone {
+		return true
+	}
+	mandate := strings.ToLower(strings.TrimSpace(body.Mandate))
+	id := strings.ToLower(strings.TrimSpace(body.BodyId))
+	switch actionType {
+	case ActionAuthorityAddValidator, ActionAuthorityRemoveValidator,
+		ActionAuthorityUpdatePower, ActionAuthorityRotateKey,
+		ActionAuthorityUpdateParams, ActionSoftwareUpgrade, ActionCancelUpgrade:
+		return id == "protocol" || strings.Contains(mandate, "protocol") || strings.Contains(mandate, "consensus")
+	case ActionSettlementPause:
+		return id == "protocol" || id == SecurityBodyID || id == OversightBodyID ||
+			strings.Contains(mandate, "protocol") || strings.Contains(mandate, "security") || strings.Contains(mandate, "oversight")
+	default:
+		return false
+	}
 }

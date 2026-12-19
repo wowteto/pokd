@@ -51,7 +51,53 @@ var (
 	AttestationKeyPrefix    = []byte{0x04}
 	PomvKeyPrefix           = []byte{0x05}
 	DisputeKeyPrefix        = []byte{0x06}
+	VerifierNonceKeyPrefix  = []byte{0x07}
+	BlockHashKeyPrefix      = []byte{0x08}
+	DeadlineTaskKeyPrefix   = []byte{0x09}
+	BlockTaskCountKeyPrefix = []byte{0x0A}
 )
+
+// RollingBlockHashWindow bounds the on-chain block header hash ring buffer.
+const RollingBlockHashWindow int64 = 256
+
+// VerifierNonceKey returns the monotonic nonce store key for a verifier pubkey.
+func VerifierNonceKey(pubkey []byte) []byte {
+	return appendFieldKey(VerifierNonceKeyPrefix, pubkey)
+}
+
+// BlockHashKey returns the store key for a recent committed block hash at height.
+func BlockHashKey(height int64) []byte {
+	var b [8]byte
+	if height >= 0 {
+		binary.BigEndian.PutUint64(b[:], uint64(height)) // #nosec G115 -- guarded non-negative
+	}
+	return append(append([]byte{}, BlockHashKeyPrefix...), b[:]...)
+}
+
+// DeadlineTaskKey indexes open tasks by (deadline_height, task_id) for O(expired) EndBlock cleanup.
+func DeadlineTaskKey(deadline int64, taskID string) []byte {
+	var b [8]byte
+	if deadline >= 0 {
+		binary.BigEndian.PutUint64(b[:], uint64(deadline)) // #nosec G115 -- guarded non-negative
+	}
+	key := append(append([]byte{}, DeadlineTaskKeyPrefix...), b[:]...)
+	return append(key, []byte(taskID)...)
+}
+
+// DeadlineTaskEndBefore returns the exclusive upper bound for deadlines strictly less than height.
+func DeadlineTaskEndBefore(height int64) []byte {
+	if height <= 0 {
+		return append([]byte{}, DeadlineTaskKeyPrefix...)
+	}
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], uint64(height)) // #nosec G115 -- guarded positive
+	return append(append([]byte{}, DeadlineTaskKeyPrefix...), b[:]...)
+}
+
+// BlockTaskCountKey returns the store key tracking tasks created at height.
+func BlockTaskCountKey(height int64) []byte {
+	return append(append([]byte{}, BlockTaskCountKeyPrefix...), BlockHashKey(height)[1:]...)
+}
 
 // VerifierKey returns the store key for a verifier DID.
 func VerifierKey(did string) []byte {

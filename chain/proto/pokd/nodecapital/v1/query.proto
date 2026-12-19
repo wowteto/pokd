@@ -8,12 +8,18 @@ option go_package = "github.com/pokd/pokd/chain/x/nodecapital/types";
 
 // Query serves node-capital state.
 service Query {
+  rpc Params(QueryParamsRequest) returns (QueryParamsResponse);
   rpc Node(QueryNodeRequest) returns (QueryNodeResponse);
   rpc Project(QueryProjectRequest) returns (QueryProjectResponse);
   rpc SupportIntents(QuerySupportIntentsRequest) returns (QuerySupportIntentsResponse);
   rpc Order(QueryOrderRequest) returns (QueryOrderResponse);
   rpc Revenue(QueryRevenueRequest) returns (QueryRevenueResponse);
   rpc Performance(QueryPerformanceRequest) returns (QueryPerformanceResponse);
+}
+
+message QueryParamsRequest {}
+message QueryParamsResponse {
+  Params params = 1;
 }
 
 message QueryNodeRequest {
@@ -32,6 +38,8 @@ message QueryProjectResponse {
 
 message QuerySupportIntentsRequest {
   string project_id = 1;
+  uint32 limit = 2;
+  string start_after = 3;
 }
 message QuerySupportIntentsResponse {
   repeated SupportIntentRecord intents = 1;

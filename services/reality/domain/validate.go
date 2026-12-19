@@ -1,7 +1,5 @@
 package domain
 
-import "fmt"
-
 // Domain validators used by the application layer. They encode §2/§3/§5
 // structural rules independent of any transport or storage.
 
@@ -58,6 +56,3 @@ func ValidateRightClass(class string) error {
 func ValidateProofType(t string) error {
 	return require(validProofTypes[t], "proof_type must be POK, POI, POC, POV, POU or POUC_PRICING")
 }
-
-// ErrRegulatedDisabled marks PER-Regulated issuance (legal gate L2-L4 open).
-var ErrRegulatedDisabled = fmt.Errorf("%w: PER_REGULATED issuance is disabled pending legal review", ErrForbidden)

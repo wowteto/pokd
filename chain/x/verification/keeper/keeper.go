@@ -1,6 +1,10 @@
 package keeper
 
 import (
+	"context"
+	"encoding/binary"
+	"fmt"
+
 	"cosmossdk.io/core/store"
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -41,6 +45,171 @@ func (k Keeper) setParams(ctx sdk.Context, params *types.Params) error {
 		return err
 	}
 	return k.storeService.OpenKVStore(ctx).Set(types.ParamsKey, bz)
+}
+
+// GetVerifierNonce returns the highest committed nonce for a verifier pubkey.
+func (k Keeper) GetVerifierNonce(ctx sdk.Context, pubkey []byte) (uint64, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.VerifierNonceKey(pubkey))
+	if err != nil || len(bz) != 8 {
+		return 0, err
+	}
+	return binary.BigEndian.Uint64(bz), nil
+}
+
+func (k Keeper) setVerifierNonce(ctx sdk.Context, pubkey []byte, nonce uint64) error {
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], nonce)
+	return k.storeService.OpenKVStore(ctx).Set(types.VerifierNonceKey(pubkey), b[:])
+}
+
+// GetBlockHash returns the stored block header hash at height within the rolling window.
+func (k Keeper) GetBlockHash(ctx sdk.Context, height int64) ([]byte, bool, error) {
+	if height < 0 {
+		return nil, false, nil
+	}
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.BlockHashKey(height))
+	if err != nil || len(bz) == 0 {
+		return nil, false, err
+	}
+	out := make([]byte, len(bz))
+	copy(out, bz)
+	return out, true, nil
+}
+
+func (k Keeper) setBlockHash(ctx sdk.Context, height int64, hash []byte) error {
+	if height < 0 || len(hash) != 32 {
+		return nil
+	}
+	return k.storeService.OpenKVStore(ctx).Set(types.BlockHashKey(height), hash)
+}
+
+func (k Keeper) getBlockTaskCount(ctx sdk.Context, height int64) (uint32, error) {
+	bz, err := k.storeService.OpenKVStore(ctx).Get(types.BlockTaskCountKey(height))
+	if err != nil || len(bz) != 4 {
+		return 0, err
+	}
+	return binary.BigEndian.Uint32(bz), nil
+}
+
+func (k Keeper) setBlockTaskCount(ctx sdk.Context, height int64, count uint32) error {
+	var b [4]byte
+	binary.BigEndian.PutUint32(b[:], count)
+	return k.storeService.OpenKVStore(ctx).Set(types.BlockTaskCountKey(height), b[:])
+}
+
+func (k Keeper) indexTaskDeadline(ctx sdk.Context, task *types.TaskRecord) error {
+	if task == nil || task.Status != types.TaskOpen || task.DeadlineHeight < 0 {
+		return nil
+	}
+	return k.storeService.OpenKVStore(ctx).Set(types.DeadlineTaskKey(task.DeadlineHeight, task.TaskId), []byte(task.TaskId))
+}
+
+func (k Keeper) unindexTaskDeadline(ctx sdk.Context, deadline int64, taskID string) error {
+	if deadline < 0 || taskID == "" {
+		return nil
+	}
+	return k.storeService.OpenKVStore(ctx).Delete(types.DeadlineTaskKey(deadline, taskID))
+}
+
+// BeginBlock captures the previous block's canonical hash in a bounded rolling window
+// and prunes stale per-block task counters.
+func (k Keeper) BeginBlock(ctx context.Context) error {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	h := ctxSDK.BlockHeight()
+	if h > 1 && len(ctxSDK.BlockHeader().LastBlockId.Hash) == 32 {
+		if err := k.setBlockHash(ctxSDK, h-1, ctxSDK.BlockHeader().LastBlockId.Hash); err != nil {
+			return err
+		}
+	}
+	pruneBefore := h - types.RollingBlockHashWindow - 1
+	if pruneBefore > 0 {
+		st := k.storeService.OpenKVStore(ctxSDK)
+		it, err := st.Iterator(types.BlockHashKeyPrefix, types.BlockHashKey(pruneBefore+1))
+		if err != nil {
+			return err
+		}
+		var delKeys [][]byte
+		for ; it.Valid(); it.Next() {
+			delKeys = append(delKeys, append([]byte{}, it.Key()...))
+		}
+		if err := it.Close(); err != nil {
+			return err
+		}
+		for _, dk := range delKeys {
+			if err := st.Delete(dk); err != nil {
+				return err
+			}
+		}
+	}
+	if h > 16 {
+		st := k.storeService.OpenKVStore(ctxSDK)
+		it, err := st.Iterator(types.BlockTaskCountKeyPrefix, types.BlockTaskCountKey(h-16))
+		if err != nil {
+			return err
+		}
+		var delKeys [][]byte
+		for ; it.Valid(); it.Next() {
+			delKeys = append(delKeys, append([]byte{}, it.Key()...))
+		}
+		if err := it.Close(); err != nil {
+			return err
+		}
+		for _, dk := range delKeys {
+			if err := st.Delete(dk); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// EndBlock expires any open tasks whose deadline height has strictly passed.
+func (k Keeper) EndBlock(ctx context.Context) error {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	h := ctxSDK.BlockHeight()
+	if h <= 0 {
+		return nil
+	}
+	st := k.storeService.OpenKVStore(ctxSDK)
+	endKey := types.DeadlineTaskEndBefore(h)
+	it, err := st.Iterator(types.DeadlineTaskKeyPrefix, endKey)
+	if err != nil {
+		return err
+	}
+	type expiredEntry struct {
+		key    []byte
+		taskID string
+	}
+	var entries []expiredEntry
+	for ; it.Valid(); it.Next() {
+		entries = append(entries, expiredEntry{
+			key:    append([]byte{}, it.Key()...),
+			taskID: string(it.Value()),
+		})
+	}
+	if err := it.Close(); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		task, found, err := k.GetTask(ctxSDK, entry.taskID)
+		if err != nil {
+			return err
+		}
+		if found && task.Status == types.TaskOpen && h > task.DeadlineHeight {
+			task.Status = types.TaskExpired
+			if err := k.setTask(ctxSDK, task); err != nil {
+				return err
+			}
+			ctxSDK.EventManager().EmitEvent(sdk.NewEvent("task_expired",
+				sdk.NewAttribute("task_id", task.TaskId),
+				sdk.NewAttribute("deadline_height", fmt.Sprint(task.DeadlineHeight)),
+			))
+		}
+		if err := st.Delete(entry.key); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // --- verifiers ---
@@ -163,6 +332,9 @@ func (k Keeper) InitGenesis(ctx sdk.Context, gs *types.GenesisState) error {
 		if err := k.setTask(ctx, task); err != nil {
 			return err
 		}
+		if err := k.indexTaskDeadline(ctx, task); err != nil {
+			return err
+		}
 	}
 	for _, a := range gs.Attestations {
 		if err := k.setAttestation(ctx, a); err != nil {
@@ -176,6 +348,16 @@ func (k Keeper) InitGenesis(ctx sdk.Context, gs *types.GenesisState) error {
 	}
 	for _, d := range gs.Disputes {
 		if err := k.setDispute(ctx, d); err != nil {
+			return err
+		}
+	}
+	for _, vn := range gs.VerifierNonces {
+		if err := k.setVerifierNonce(ctx, vn.VerifierPubkey, vn.LastNonce); err != nil {
+			return err
+		}
+	}
+	for _, bh := range gs.RecentBlockHashes {
+		if err := k.setBlockHash(ctx, bh.Height, bh.BlockHash); err != nil {
 			return err
 		}
 	}
@@ -208,13 +390,58 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 	if err != nil {
 		return nil, err
 	}
+	st := k.storeService.OpenKVStore(ctx)
+	nonces := make([]*types.VerifierNonceRecord, 0)
+	it, err := st.Iterator(types.VerifierNonceKeyPrefix, types.PrefixEndBytes(types.VerifierNonceKeyPrefix))
+	if err != nil {
+		return nil, err
+	}
+	for ; it.Valid(); it.Next() {
+		rawKey := it.Key()
+		if len(rawKey) > len(types.VerifierNonceKeyPrefix)+1 && len(it.Value()) == 8 {
+			pk := rawKey[len(types.VerifierNonceKeyPrefix) : len(rawKey)-1]
+			pkCopy := make([]byte, len(pk))
+			copy(pkCopy, pk)
+			nonces = append(nonces, &types.VerifierNonceRecord{
+				VerifierPubkey: pkCopy,
+				LastNonce:      binary.BigEndian.Uint64(it.Value()),
+			})
+		}
+	}
+	if err := it.Close(); err != nil {
+		return nil, err
+	}
+	blockHashes := make([]*types.BlockHashRecord, 0)
+	itBH, err := st.Iterator(types.BlockHashKeyPrefix, types.PrefixEndBytes(types.BlockHashKeyPrefix))
+	if err != nil {
+		return nil, err
+	}
+	for ; itBH.Valid(); itBH.Next() {
+		rawKey := itBH.Key()
+		if len(rawKey) == len(types.BlockHashKeyPrefix)+8 {
+			hVal := binary.BigEndian.Uint64(rawKey[len(types.BlockHashKeyPrefix):])
+			if hVal <= uint64(1<<63-1) {
+				hashCopy := make([]byte, len(itBH.Value()))
+				copy(hashCopy, itBH.Value())
+				blockHashes = append(blockHashes, &types.BlockHashRecord{
+					Height:    int64(hVal), // #nosec G115 -- checked <= MaxInt64 above
+					BlockHash: hashCopy,
+				})
+			}
+		}
+	}
+	if err := itBH.Close(); err != nil {
+		return nil, err
+	}
 	return &types.GenesisState{
-		Params:       params,
-		Verifiers:    verifiers,
-		Tasks:        tasks,
-		Attestations: attestations,
-		Pomv:         pomv,
-		Disputes:     disputes,
+		Params:            params,
+		Verifiers:         verifiers,
+		Tasks:             tasks,
+		Attestations:      attestations,
+		Pomv:              pomv,
+		Disputes:          disputes,
+		VerifierNonces:    nonces,
+		RecentBlockHashes: blockHashes,
 	}, nil
 }
 

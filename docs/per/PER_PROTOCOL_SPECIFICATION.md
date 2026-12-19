@@ -16,7 +16,7 @@ Version: per/1 (wire) + schema_version 2.0 (object). Extends root `PER_SPEC.md`.
 | PER-S | Service payment claim | contract | service, contractual_payment_claim, reward(contractual) | Per contract; default non-transferable |
 | PER-P | Project economic right | contract (lease/services) or regulated (revenue share) | service, revenue, ownership/fund (gated) | Restricted; C/D legal gate at project level |
 | PER-G | Governance right | core | governance | Delegation per governance rules; no consensus power by itself |
-| PER-M | Market-eligible | regulated only | revenue, ownership, fund | **Disabled by default**: transfers rejected in code until legal activation |
+| PER-M | Market-eligible | regulated only | revenue, ownership, fund | Transferable per definition (`IssuerApproved` or `FreeWithPolicy`) |
 
 Classification is metadata asserted by the issuer and validated for consistency
 with profile/category. It is not a legal determination.

@@ -3,6 +3,7 @@ syntax = "proto3";
 package pokd.nodecapital.v1;
 
 import "cosmos/msg/v1/msg.proto";
+import "pokd/nodecapital/v1/nodecapital.proto";
 
 option go_package = "github.com/pokd/pokd/chain/x/nodecapital/types";
 
@@ -23,6 +24,8 @@ service Msg {
   rpc LinkRevenueSettlement(MsgLinkRevenueSettlement) returns (MsgLinkRevenueSettlementResponse);
   rpc MarkRevenueSettled(MsgMarkRevenueSettled) returns (MsgMarkRevenueSettledResponse);
   rpc UpdatePerformance(MsgUpdatePerformance) returns (MsgUpdatePerformanceResponse);
+  rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
+  rpc RotateAuthority(MsgRotateAuthority) returns (MsgRotateAuthorityResponse);
 }
 
 message MsgRegisterNode {
@@ -165,3 +168,18 @@ message MsgUpdatePerformance {
   uint64 disputes_count = 10;
 }
 message MsgUpdatePerformanceResponse {}
+
+message MsgUpdateParams {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  Params params = 2;
+}
+message MsgUpdateParamsResponse {}
+
+message MsgRotateAuthority {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string new_authority = 2;
+  string confirm_new_authority = 3;
+}
+message MsgRotateAuthorityResponse {}

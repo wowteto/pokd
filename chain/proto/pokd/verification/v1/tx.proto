@@ -3,6 +3,7 @@ syntax = "proto3";
 package pokd.verification.v1;
 
 import "cosmos/msg/v1/msg.proto";
+import "pokd/verification/v1/genesis.proto";
 
 option go_package = "github.com/pokd/pokd/chain/x/verification/types";
 
@@ -16,6 +17,8 @@ service Msg {
   rpc SubmitAttestation(MsgSubmitAttestation) returns (MsgSubmitAttestationResponse);
   rpc OpenDispute(MsgOpenDispute) returns (MsgOpenDisputeResponse);
   rpc ResolveDispute(MsgResolveDispute) returns (MsgResolveDisputeResponse);
+  rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
+  rpc RotateAuthority(MsgRotateAuthority) returns (MsgRotateAuthorityResponse);
 }
 
 message MsgRegisterVerifier {
@@ -88,3 +91,18 @@ message MsgResolveDispute {
   bool valid = 3;
 }
 message MsgResolveDisputeResponse {}
+
+message MsgUpdateParams {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  Params params = 2;
+}
+message MsgUpdateParamsResponse {}
+
+message MsgRotateAuthority {
+  option (cosmos.msg.v1.signer) = "signer";
+  string signer = 1;
+  string new_authority = 2;
+  string confirm_new_authority = 3;
+}
+message MsgRotateAuthorityResponse {}

@@ -111,6 +111,17 @@ func (m msgServer) CreateTask(ctx context.Context, msg *types.MsgCreateTask) (*t
 	if msg.DeadlineHeight <= ctxSDK.BlockHeight() {
 		return nil, errorsmod.Wrap(types.ErrInvalidTask, "deadline must be in the future")
 	}
+	params, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	createdInBlock, err := m.getBlockTaskCount(ctxSDK, ctxSDK.BlockHeight())
+	if err != nil {
+		return nil, err
+	}
+	if params.MaxTasksPerBlock > 0 && createdInBlock >= params.MaxTasksPerBlock {
+		return nil, errorsmod.Wrapf(types.ErrInvalidTask, "max tasks per block (%d) reached", params.MaxTasksPerBlock)
+	}
 
 	taskID := types.TaskID(msg.TaskType, msg.InputHash, msg.Epoch, msg.DeadlineHeight)
 	if _, found, err := m.GetTask(ctxSDK, taskID); err != nil {
@@ -121,10 +132,6 @@ func (m msgServer) CreateTask(ctx context.Context, msg *types.MsgCreateTask) (*t
 
 	assigned := msg.AssignedVerifiers
 	if len(assigned) == 0 {
-		params, err := m.GetParams(ctxSDK)
-		if err != nil {
-			return nil, err
-		}
 		pool, err := m.GetActiveVerifiers(ctxSDK)
 		if err != nil {
 			return nil, err
@@ -166,6 +173,12 @@ func (m msgServer) CreateTask(ctx context.Context, msg *types.MsgCreateTask) (*t
 	if err := m.setTask(ctxSDK, task); err != nil {
 		return nil, err
 	}
+	if err := m.indexTaskDeadline(ctxSDK, task); err != nil {
+		return nil, err
+	}
+	if err := m.setBlockTaskCount(ctxSDK, ctxSDK.BlockHeight(), createdInBlock+1); err != nil {
+		return nil, err
+	}
 	// Emit the task id as an event attribute: relays (mobilegw) discover
 	// created tasks from tx events; without this they cannot cache the task.
 	ctxSDK.EventManager().EmitEvent(sdk.NewEvent("task_created",
@@ -190,7 +203,11 @@ func (m msgServer) SubmitAttestation(ctx context.Context, msg *types.MsgSubmitAt
 	if ctxSDK.BlockHeight() > task.DeadlineHeight {
 		task.Status = types.TaskExpired
 		_ = m.setTask(ctxSDK, task)
+		_ = m.unindexTaskDeadline(ctxSDK, task.DeadlineHeight, task.TaskId)
 		return nil, errorsmod.Wrap(types.ErrDeadline, "task deadline passed")
+	}
+	if msg.Nonce == 0 {
+		return nil, errorsmod.Wrap(types.ErrInvalidTask, "attestation nonce must be positive")
 	}
 	if msg.Height <= 0 || msg.Height > task.DeadlineHeight || msg.Height > ctxSDK.BlockHeight() {
 		return nil, errorsmod.Wrap(types.ErrInvalidTask, "attestation height out of range")
@@ -223,10 +240,27 @@ func (m msgServer) SubmitAttestation(ctx context.Context, msg *types.MsgSubmitAt
 	if !ed25519.Verify(msg.VerifierPubkey, signed, msg.Signature) {
 		return nil, errorsmod.Wrap(types.ErrInvalidSignature, "attestation signature failed")
 	}
+	lastNonce, err := m.GetVerifierNonce(ctxSDK, msg.VerifierPubkey)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Nonce <= lastNonce {
+		return nil, errorsmod.Wrapf(types.ErrInvalidTask, "stale attestation nonce %d (last %d)", msg.Nonce, lastNonce)
+	}
+	if task.TaskType == "block_header" && msg.Result == types.ResultValid {
+		if expectedHash, hashFound, err := m.GetBlockHash(ctxSDK, msg.Height); err != nil {
+			return nil, err
+		} else if hashFound && !bytes.Equal(msg.ResultHash, expectedHash) {
+			return nil, errorsmod.Wrap(types.ErrInvalidTask, "block_header result_hash mismatches on-chain block hash")
+		}
+	}
 	if _, found, err := m.GetAttestation(ctxSDK, task.TaskId, msg.VerifierPubkey); err != nil {
 		return nil, err
 	} else if found {
 		return nil, errorsmod.Wrap(types.ErrDuplicate, "attestation already submitted")
+	}
+	if err := m.setVerifierNonce(ctxSDK, msg.VerifierPubkey, msg.Nonce); err != nil {
+		return nil, err
 	}
 
 	attestation := &types.AttestationRecord{
@@ -313,6 +347,9 @@ func (m msgServer) OpenDispute(ctx context.Context, msg *types.MsgOpenDispute) (
 	if err := m.setTask(ctxSDK, task); err != nil {
 		return nil, err
 	}
+	if err := m.unindexTaskDeadline(ctxSDK, task.DeadlineHeight, task.TaskId); err != nil {
+		return nil, err
+	}
 	return &types.MsgOpenDisputeResponse{DisputeId: disputeID}, nil
 }
 
@@ -351,15 +388,16 @@ func (m msgServer) ResolveDispute(ctx context.Context, msg *types.MsgResolveDisp
 		}
 		leading := ""
 		best := 0
+		tied := false
 		for key, count := range counts {
-			if count > best || (count == best && key < leading) {
-				leading, best = key, count
+			if count > best {
+				leading, best, tied = key, count, false
+			} else if count == best && best > 0 && key != leading {
+				tied = true
 			}
 		}
-		if leading == "" {
-			// Audit F-04: a "valid" resolution with zero attestations must not
-			// mark the task verified with an empty result.
-			return nil, errorsmod.Wrap(types.ErrInvalidTask, "cannot resolve valid without any attestation")
+		if leading == "" || tied {
+			return nil, errorsmod.Wrap(types.ErrInvalidTask, "cannot resolve valid without a unique majority attestation (resolve invalid instead)")
 		}
 		parts := strings.SplitN(leading, "|", 2)
 		hashBytes, _ := hex.DecodeString(parts[1])
@@ -390,10 +428,64 @@ func (m msgServer) ResolveDispute(ctx context.Context, msg *types.MsgResolveDisp
 	if err := m.setTask(ctxSDK, task); err != nil {
 		return nil, err
 	}
+	if err := m.unindexTaskDeadline(ctxSDK, task.DeadlineHeight, task.TaskId); err != nil {
+		return nil, err
+	}
 	if err := m.setDispute(ctxSDK, dispute); err != nil {
 		return nil, err
 	}
 	return &types.MsgResolveDisputeResponse{}, nil
+}
+
+func (m msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams) (*types.MsgUpdateParamsResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
+		return nil, err
+	}
+	if msg.Params == nil {
+		return nil, errorsmod.Wrap(types.ErrInvalidParams, "params are required")
+	}
+	params, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Params.Authority != "" && msg.Params.Authority != params.Authority {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "authority must be changed via MsgRotateAuthority")
+	}
+	updated := *msg.Params
+	updated.Authority = params.Authority
+	if err := updated.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalidParams, err.Error())
+	}
+	if err := m.setParams(ctxSDK, &updated); err != nil {
+		return nil, err
+	}
+	return &types.MsgUpdateParamsResponse{}, nil
+}
+
+func (m msgServer) RotateAuthority(ctx context.Context, msg *types.MsgRotateAuthority) (*types.MsgRotateAuthorityResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
+		return nil, err
+	}
+	if msg.NewAuthority == "" || msg.NewAuthority != msg.ConfirmNewAuthority {
+		return nil, errorsmod.Wrap(types.ErrInvalidParams, "new_authority and confirm_new_authority must match")
+	}
+	if _, err := sdk.AccAddressFromBech32(msg.NewAuthority); err != nil {
+		return nil, errorsmod.Wrapf(types.ErrInvalidParams, "invalid new_authority: %s", err)
+	}
+	params, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	params.Authority = msg.NewAuthority
+	if err := params.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalidParams, err.Error())
+	}
+	if err := m.setParams(ctxSDK, params); err != nil {
+		return nil, err
+	}
+	return &types.MsgRotateAuthorityResponse{}, nil
 }
 
 // --- helpers ---
@@ -453,7 +545,7 @@ func (m msgServer) updateTally(ctx sdk.Context, task *types.TaskRecord) (bool, e
 				}
 			}
 		}
-		return true, m.setTask(ctx, task)
+		return true, m.unindexAndSetTask(ctx, task)
 	}
 	if len(atts) >= int(task.RequiredAttestations) {
 		task.Status = types.TaskDisputed
@@ -473,9 +565,16 @@ func (m msgServer) updateTally(ctx sdk.Context, task *types.TaskRecord) (bool, e
 				return false, err
 			}
 		}
-		return true, m.setTask(ctx, task)
+		return true, m.unindexAndSetTask(ctx, task)
 	}
 	return false, m.setTask(ctx, task)
+}
+
+func (m msgServer) unindexAndSetTask(ctx sdk.Context, task *types.TaskRecord) error {
+	if err := m.setTask(ctx, task); err != nil {
+		return err
+	}
+	return m.unindexTaskDeadline(ctx, task.DeadlineHeight, task.TaskId)
 }
 
 func epochSeed(ctx sdk.Context, epoch uint64, taskID string) []byte {

@@ -80,6 +80,23 @@ export function msgRegisterPartyValue(signer, did, controllerAddresses) {
   return concat(parts);
 }
 
+export function msgBindPaymentAddressValue(signer, did, rail, address) {
+  return concat([
+    BER.stringField(1, signer),
+    BER.stringField(2, did),
+    BER.stringField(3, rail),
+    BER.stringField(4, address),
+  ]);
+}
+
+export function msgRotateAuthorityValue(signer, newAuthority, confirmNewAuthority) {
+  return concat([
+    BER.stringField(1, signer),
+    BER.stringField(2, newAuthority),
+    BER.stringField(3, confirmNewAuthority),
+  ]);
+}
+
 // ---------- TxBody / AuthInfo / SignDoc ----------
 
 function txBodyBytes(messages, memo = "", timeoutHeight = 0) {
@@ -90,7 +107,7 @@ function txBodyBytes(messages, memo = "", timeoutHeight = 0) {
   return concat(parts);
 }
 
-function authInfoBytes(publicKeyCompressed, sequence, gasLimit = 200000) {
+function authInfoBytes(publicKeyCompressed, sequence, gasLimit = 200000, feeAmount = "0", feeDenom = "upokd", feeGranter = "") {
   const pubKeyAny = anyBytes("/cosmos.crypto.secp256k1.PubKey", BER.bytesField(1, publicKeyCompressed));
   const modeInfo = BER.messageField(1, BER.varintField(1, 1)); // SIGN_MODE_DIRECT = 1
   const signerInfoParts = [
@@ -101,7 +118,13 @@ function authInfoBytes(publicKeyCompressed, sequence, gasLimit = 200000) {
   // sequence=0 would change the sign bytes. Omit it (matches SDK builders).
   if (Number(sequence) !== 0) signerInfoParts.push(BER.varintField(3, sequence));
   const signerInfo = concat(signerInfoParts);
-  const fee = BER.varintField(2, gasLimit); // Fee.gas_limit is field 2; zero fee on devnet/testnet
+  const feeParts = [];
+  if (feeAmount && String(feeAmount) !== "0") {
+    feeParts.push(BER.messageField(1, coinBytes(feeDenom, String(feeAmount))));
+  }
+  feeParts.push(BER.varintField(2, gasLimit)); // Fee.gas_limit is field 2
+  if (feeGranter) feeParts.push(BER.stringField(4, feeGranter)); // cosmos.tx.v1beta1.Fee: payer=3, granter=4
+  const fee = concat(feeParts);
   return concat([BER.messageField(1, signerInfo), BER.messageField(2, fee)]);
 }
 
@@ -112,10 +135,22 @@ function authInfoBytes(publicKeyCompressed, sequence, gasLimit = 200000) {
  * messages: [{ typeUrl, value (Uint8Array proto) }]
  * Returns base64 TxRaw ready for broadcast_tx_commit.
  */
-export async function signTx({ wallet, network, accountNumber, sequence, messages, memo = "", timeoutHeight = 0, gasLimit = 200000 }) {
+export async function signTx({
+  wallet,
+  network,
+  accountNumber,
+  sequence,
+  messages,
+  memo = "",
+  timeoutHeight = 0,
+  gasLimit = 200000,
+  feeAmount = "0",
+  feeDenom = "upokd",
+  feeGranter = "",
+}) {
   assertSigningAllowed(network);
   const body = txBodyBytes(messages, memo, timeoutHeight);
-  const authInfo = authInfoBytes(wallet.publicKey, sequence, gasLimit);
+  const authInfo = authInfoBytes(wallet.publicKey, sequence, gasLimit, feeAmount, feeDenom, feeGranter);
   // SDK v0.55 SIGN_MODE_DIRECT sign bytes are the BINARY protobuf SignDoc
   // (txv1beta1.SignDoc.Marshal): body_bytes=1, auth_info_bytes=2,
   // chain_id=3, account_number=4 (omitted when zero, proto3 rules).

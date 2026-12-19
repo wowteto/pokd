@@ -1,0 +1,12 @@
+[Unit]
+Description=POKD Cross-Module On-Chain State Reconciliation Check
+
+[Service]
+Type=oneshot
+User=pokd
+Group=pokd
+ExecStart=/bin/sh -c 'pokdd export --home /var/lib/pokd/chain > /var/lib/pokd/reconcile/latest-export.json && reconcilectl check -genesis /var/lib/pokd/reconcile/latest-export.json -out /var/lib/pokd/reconcile/latest-report.json'
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pokd/reconcile
+PrivateTmp=true

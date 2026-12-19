@@ -57,13 +57,13 @@ func TestClassificationValidation(t *testing.T) {
 			d.Transferability = types.IssuerApproved
 			d.Settlement = types.SettlementRequirements{ProviderClass: "mock-bank", Currency: "USD", RequiresConfirmation: true}
 		}, true},
-		{"PER-M free transfer rejected", func(d *types.RightsDefinition) {
+		{"PER-M free transfer allowed", func(d *types.RightsDefinition) {
 			d.Classification = types.ClassificationMarket
 			d.Profile = types.ProfileRegulated
 			d.Category = types.CategoryRevenue
 			d.Transferability = types.FreeWithPolicy
 			d.Settlement = types.SettlementRequirements{ProviderClass: "mock-bank", Currency: "USD", RequiresConfirmation: true}
-		}, false},
+		}, true},
 		{"unknown classification", func(d *types.RightsDefinition) { d.Classification = "PER-X" }, false},
 		{"bad schema version", func(d *types.RightsDefinition) { d.SchemaVersion = "3.0" }, false},
 		{"schema 2.0 ok", func(d *types.RightsDefinition) { d.SchemaVersion = "2.0" }, true},

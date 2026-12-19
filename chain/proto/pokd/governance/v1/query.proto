@@ -8,10 +8,16 @@ option go_package = "github.com/pokd/pokd/chain/x/governance/types";
 
 // Query serves governance state.
 service Query {
+  rpc Params(QueryParamsRequest) returns (QueryParamsResponse);
   rpc Body(QueryBodyRequest) returns (QueryBodyResponse);
   rpc Member(QueryMemberRequest) returns (QueryMemberResponse);
   rpc Proposal(QueryProposalRequest) returns (QueryProposalResponse);
   rpc Votes(QueryVotesRequest) returns (QueryVotesResponse);
+}
+
+message QueryParamsRequest {}
+message QueryParamsResponse {
+  Params params = 1;
 }
 
 message QueryBodyRequest {
@@ -38,6 +44,8 @@ message QueryProposalResponse {
 
 message QueryVotesRequest {
   string proposal_id = 1;
+  uint32 limit = 2;
+  string start_after = 3;
 }
 message QueryVotesResponse {
   repeated VoteRecord votes = 1;

@@ -15,6 +15,7 @@ import (
 // IdentityKeeper is the subset of x/identity used by economics.
 type IdentityKeeper interface {
 	IsController(ctx sdk.Context, did, addr string) (bool, error)
+	MatchesPartyRef(ctx sdk.Context, did, ref string) (bool, error)
 }
 
 // SettlementKeeper is the subset of x/settlement used by economics.
@@ -23,6 +24,7 @@ type SettlementKeeper interface {
 	// ConsumeSettlement claims a settlement for exactly one obligation
 	// across all modules (audit R3-04).
 	ConsumeSettlement(ctx sdk.Context, settlementID, consumerRef string) error
+	IsPaused(ctx sdk.Context) (bool, error)
 }
 
 // VerificationKeeper is the subset of x/verification used to bind PoMV

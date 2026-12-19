@@ -34,14 +34,30 @@ var (
 
 type mockIdentity struct {
 	controllers map[string]map[string]bool
+	payAddrs    map[string]string
 }
 
 func (m *mockIdentity) IsController(_ sdk.Context, did, addr string) (bool, error) {
 	return m.controllers[did][addr], nil
 }
 
+func (m *mockIdentity) MatchesPartyRef(_ sdk.Context, did, ref string) (bool, error) {
+	if did != "" && ref == did {
+		return true, nil
+	}
+	if m.payAddrs != nil && m.payAddrs[ref] == did {
+		return true, nil
+	}
+	return false, nil
+}
+
 type mockSettlement struct {
 	records map[string]*settlementtypes.SettlementRecord
+	paused  bool
+}
+
+func (m *mockSettlement) IsPaused(_ sdk.Context) (bool, error) {
+	return m.paused, nil
 }
 
 func (m *mockSettlement) GetSettlement(_ sdk.Context, id string) (*settlementtypes.SettlementRecord, bool, error) {
@@ -95,11 +111,11 @@ func setup(t *testing.T) (keeper.Keeper, sdk.Context, *mockSettlement) {
 	settle := &mockSettlement{records: map[string]*settlementtypes.SettlementRecord{
 		"settle-1": {
 			SettlementId: "settle-1", RewardId: "reward1", Status: settlementtypes.SettlementSettled,
-			Amount: 5000, Currency: "USD", PayerRef: "did:pokd:holder1",
+			Amount: 5000, Currency: "USD", PayerRef: "did:pokd:holder1", PayeeRef: "did:pokd:contrib1",
 		},
 		"settle-pending": {
 			SettlementId: "settle-pending", RewardId: "reward1", Status: settlementtypes.SettlementPending,
-			Amount: 5000, Currency: "USD", PayerRef: "did:pokd:holder1",
+			Amount: 5000, Currency: "USD", PayerRef: "did:pokd:holder1", PayeeRef: "did:pokd:contrib1",
 		},
 	}}
 	k := keeper.NewKeeper(ss, encCfg.Codec, id, settle, &mockVerification{})

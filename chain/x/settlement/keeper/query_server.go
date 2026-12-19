@@ -22,6 +22,14 @@ func NewQueryServer(k Keeper) types.QueryServer {
 
 var _ types.QueryServer = (*queryServer)(nil)
 
+func (q queryServer) Params(ctx context.Context, _ *types.QueryParamsRequest) (*types.QueryParamsResponse, error) {
+	params, err := q.GetParams(sdk.UnwrapSDKContext(ctx))
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &types.QueryParamsResponse{Params: params}, nil
+}
+
 func (q queryServer) Settlement(ctx context.Context, req *types.QuerySettlementRequest) (*types.QuerySettlementResponse, error) {
 	if req == nil || req.SettlementId == "" {
 		return nil, status.Error(codes.InvalidArgument, "settlement_id is required")

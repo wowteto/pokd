@@ -529,6 +529,81 @@ func (k Keeper) RecordEquivocationEvidence(ctx sdk.Context, msg *types.MsgRecord
 	return record.EvidenceId, nil
 }
 
+// UpdateParams updates authority operational parameters; authority rotation
+// requires MsgRotateAuthority so operational updates cannot sneakily reassign authority.
+func (k Keeper) UpdateParams(ctx sdk.Context, msg *types.MsgUpdateParams) error {
+	if msg == nil || msg.Params == nil {
+		return errorsmod.Wrap(types.ErrInvalidParams, "params are required")
+	}
+	if err := k.checkAuthority(ctx, msg.Authority); err != nil {
+		return err
+	}
+	current, err := k.GetParams(ctx)
+	if err != nil {
+		return err
+	}
+	if msg.Params.Authority != current.Authority {
+		return errorsmod.Wrap(types.ErrInvalidParams, "params.authority must equal current authority; use RotateAuthority")
+	}
+	if err := msg.Params.Validate(); err != nil {
+		return errorsmod.Wrap(types.ErrInvalidParams, err.Error())
+	}
+	validators, err := k.GetAllValidators(ctx)
+	if err != nil {
+		return err
+	}
+	gs := &types.GenesisState{Validators: validators, Params: msg.Params}
+	if err := gs.Validate(); err != nil {
+		return errorsmod.Wrap(types.ErrInvalidParams, err.Error())
+	}
+	if err := k.setParams(ctx, msg.Params); err != nil {
+		return err
+	}
+	emit(ctx, "authority_params_updated",
+		sdk.NewAttribute("authority", msg.Params.Authority),
+		sdk.NewAttribute("max_power_bps", fmt.Sprintf("%d", msg.Params.MaxPowerBps)),
+	)
+	return nil
+}
+
+// RotateAuthority transfers authority ownership to a confirmed new bech32 address.
+func (k Keeper) RotateAuthority(ctx sdk.Context, msg *types.MsgRotateAuthority) error {
+	if msg == nil {
+		return errorsmod.Wrap(types.ErrInvalidParams, "message is required")
+	}
+	if err := k.checkAuthority(ctx, msg.Authority); err != nil {
+		return err
+	}
+	if msg.NewAuthority == "" || msg.NewAuthority != msg.ConfirmNewAuthority {
+		return errorsmod.Wrap(types.ErrInvalidParams, "new_authority and confirm_new_authority must match and be non-empty")
+	}
+	if msg.NewAuthority == msg.Authority {
+		return errorsmod.Wrap(types.ErrInvalidParams, "new_authority equals current authority")
+	}
+	if _, err := sdk.AccAddressFromBech32(msg.NewAuthority); err != nil {
+		return errorsmod.Wrap(types.ErrInvalidParams, err.Error())
+	}
+	current, err := k.GetParams(ctx)
+	if err != nil {
+		return err
+	}
+	next := &types.Params{
+		MaxPowerBps: current.MaxPowerBps,
+		Authority:   msg.NewAuthority,
+	}
+	if err := next.Validate(); err != nil {
+		return errorsmod.Wrap(types.ErrInvalidParams, err.Error())
+	}
+	if err := k.setParams(ctx, next); err != nil {
+		return err
+	}
+	emit(ctx, "authority_rotated",
+		sdk.NewAttribute("old_authority", msg.Authority),
+		sdk.NewAttribute("new_authority", msg.NewAuthority),
+	)
+	return nil
+}
+
 // --- helpers ---
 
 func emit(ctx sdk.Context, eventType string, attrs ...sdk.Attribute) {

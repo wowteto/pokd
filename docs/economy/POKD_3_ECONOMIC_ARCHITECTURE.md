@@ -22,14 +22,14 @@ Version: 3.0-draft. Status: M0 (architecture & compatibility) + incremental code
 | A. PER Core Protocol | `per/` + `x/rights` | Issuer authorization (`x/identity` profiles) |
 | B. PER Identity & Credentials | `x/identity` + economics badges/reputation | Authority awards; GP non-transferable |
 | C. PER Service Rights | `x/economics` rewards + `x/rights` (contract profile) | Funded budget + acceptance + settlement |
-| D. PER Project Rights | `x/nodecapital` projects/revenue + PER-P classification | Disclosure hashes; C/D legal gate |
+| D. PER Project Rights | `x/nodecapital` projects/revenue + PER-P classification | Disclosure hashes (`LegalReviewHash` optional) |
 | E. PER Governance Rights | `x/governance` + PER-G classification | Body membership; no token voting |
-| F. Transfer & Eligibility Engine | `x/rights` transfer/delegate + economics eligibility | Policy checks in msgs; PER-M blocked by default |
-| G. Marketplace Infrastructure | Read APIs (queries) + transfer engine | Read-only/sandbox until legal activation |
+| F. Transfer & Eligibility Engine | `x/rights` transfer/delegate + economics eligibility | Policy & permission checks (`IssuerApproved` or `FreeWithPolicy` for PER-M) |
+| G. Marketplace Infrastructure | Read APIs (queries) + transfer engine | Active (`IssuerApproved` & `FreeWithPolicy` enabled on PER-M) |
 | H. Valuation & Disclosure | Project/revenue records + portfolio query | No fabricated prices; sourced fields only |
 | I. Settlement Interface | `x/settlement` + `services/settlement-adapters` | Provider-signed confirmation only |
 | J. Network Revenue Engine | `x/nodecapital` revenue ledger + `x/economics` budgets | Contract bps; loss floor zero; taxes explicit |
-| K. Node Capital Marketplace | `x/nodecapital` projects/orders | Disclosure + legal gate; no custody |
+| K. Node Capital Marketplace | `x/nodecapital` projects/orders | Disclosure hashes; no custody |
 | L. Genesis Contribution Economy | `x/verification` + economics proofs/badges/reputation | Proof-backed; no auto-conversion to financial rights |
 
 ## 3. Economic separation (binding)

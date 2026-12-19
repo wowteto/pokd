@@ -317,11 +317,18 @@ func TestSyntheticLabelAndRegulatedRight(t *testing.T) {
 		t.Fatalf("synthetic %d %v", code, out)
 	}
 	objID := out["id"].(string)
-	if code, _ := e.req("POST", "/api/v1/rights", map[string]any{
+	code, rgt := e.req("POST", "/api/v1/rights", map[string]any{
 		"issuer": seller, "subject_object_id": objID, "right_type": "REVENUE",
 		"right_class": "PER_REGULATED",
-	}, didH(seller)); code != 403 {
-		t.Fatalf("regulated right: want 403 got %d", code)
+	}, didH(seller))
+	if code != 201 || rgt["right_class"] != "PER_REGULATED" {
+		t.Fatalf("regulated right: want 201 PER_REGULATED got %d %v", code, rgt)
+	}
+	if badCode, _ := e.req("POST", "/api/v1/rights", map[string]any{
+		"issuer": seller, "subject_object_id": objID, "right_type": "REVENUE",
+		"right_class": "PER_UNKNOWN",
+	}, didH(seller)); badCode != 400 {
+		t.Fatalf("invalid right class: want 400 got %d", badCode)
 	}
 }
 

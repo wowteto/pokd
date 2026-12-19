@@ -1,0 +1,57 @@
+{
+  "title": "POKD Sovereign L1 Mainnet",
+  "uid": "pokd-mainnet-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Latest Block Height",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "cometbft_consensus_height", "legendFormat": "height" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Active Validators",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "cometbft_consensus_validators", "legendFormat": "validators" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Missing Validators",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "cometbft_consensus_missing_validators", "legendFormat": "missing" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Mempool Size",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "cometbft_mempool_size", "legendFormat": "txs" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Block Interval & Peers",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "rate(cometbft_consensus_height[1m]) * 60", "legendFormat": "blocks/min" },
+        { "expr": "cometbft_p2p_peers", "legendFormat": "p2p peers" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Home Node Height & Catchup",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "pokd_home_node_height", "legendFormat": "home height" },
+        { "expr": "pokd_home_node_catching_up", "legendFormat": "catching up" }
+      ]
+    }
+  ]
+}

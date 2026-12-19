@@ -47,6 +47,7 @@ var (
 	AuditKeyPref      = []byte{0x04}
 	AuditByAgentPref  = []byte{0x05}
 	ApprovalByDelPref = []byte{0x06}
+	ChildDelByParPref = []byte{0x07}
 )
 
 // AgentKey returns the store key for an agent.
@@ -77,6 +78,16 @@ func ApprovalByDelegationKey(delegationID, approvalID string) []byte {
 // ApprovalByDelegationPrefix returns the approval index prefix.
 func ApprovalByDelegationPrefix(delegationID string) []byte {
 	return keyWithField(ApprovalByDelPref, delegationID)
+}
+
+// ChildDelegationKey indexes child delegations under a parent delegation for O(children) cascade revocation.
+func ChildDelegationKey(parentID, childID string) []byte {
+	return keyWithField(keyWithField(ChildDelByParPref, parentID), childID)
+}
+
+// ChildDelegationPrefix returns the child-delegation prefix for a parent delegation.
+func ChildDelegationPrefix(parentID string) []byte {
+	return keyWithField(ChildDelByParPref, parentID)
 }
 
 func keyWithField(prefix []byte, field string) []byte {

@@ -82,6 +82,8 @@ func TestConfigValidation(t *testing.T) {
 		{"bad node type", func(c *Config) { c.NodeType = "castle" }, false},
 		{"register without admin key", func(c *Config) { c.RegisterOnStart = true; c.AdminAPIKey = "" }, false},
 		{"register with admin key", func(c *Config) { c.RegisterOnStart = true; c.AdminAPIKey = "k" }, true},
+		{"non-loopback without admin key", func(c *Config) { c.Listen = "0.0.0.0:9099"; c.AdminAPIKey = "" }, false},
+		{"non-loopback with admin key", func(c *Config) { c.Listen = "0.0.0.0:9099"; c.AdminAPIKey = "k" }, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

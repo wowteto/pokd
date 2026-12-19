@@ -22,6 +22,19 @@ func NewQueryServer(k Keeper) types.QueryServer {
 
 var _ types.QueryServer = (*queryServer)(nil)
 
+const (
+	defaultVotesLimit = 50
+	maxVotesLimit     = 200
+)
+
+func (q queryServer) Params(ctx context.Context, _ *types.QueryParamsRequest) (*types.QueryParamsResponse, error) {
+	params, err := q.GetParams(sdk.UnwrapSDKContext(ctx))
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &types.QueryParamsResponse{Params: params}, nil
+}
+
 func (q queryServer) Body(ctx context.Context, req *types.QueryBodyRequest) (*types.QueryBodyResponse, error) {
 	if req == nil || req.BodyId == "" {
 		return nil, status.Error(codes.InvalidArgument, "body_id is required")
@@ -72,5 +85,22 @@ func (q queryServer) Votes(ctx context.Context, req *types.QueryVotesRequest) (*
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	return &types.QueryVotesResponse{Votes: votes}, nil
+	limit := defaultVotesLimit
+	if req.Limit > 0 {
+		limit = int(req.Limit)
+	}
+	if limit > maxVotesLimit {
+		limit = maxVotesLimit
+	}
+	out := make([]*types.VoteRecord, 0, len(votes))
+	for _, v := range votes {
+		if req.StartAfter != "" && v.MemberDid <= req.StartAfter {
+			continue
+		}
+		out = append(out, v)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return &types.QueryVotesResponse{Votes: out}, nil
 }

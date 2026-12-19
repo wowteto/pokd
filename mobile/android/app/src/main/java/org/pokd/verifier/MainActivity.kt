@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var identity: VerifierIdentity
     private lateinit var gatewayInput: EditText
+    private lateinit var tokenInput: EditText
     private lateinit var statusView: TextView
     private lateinit var resultView: TextView
 
@@ -44,8 +45,12 @@ class MainActivity : Activity() {
             textSize = 20f
         }
         gatewayInput = EditText(this).apply {
-            setText("http://10.0.2.2:8080")
+            setText(intent?.getStringExtra("gateway")?.takeIf { it.isNotBlank() } ?: "http://10.0.2.2:8080")
             hint = "Gateway URL (emulator: 10.0.2.2:8080, device: PC LAN IP:8080)"
+        }
+        tokenInput = EditText(this).apply {
+            setText(intent?.getStringExtra("token").orEmpty())
+            hint = "Gateway X-POKD-Token (optional on loopback)"
         }
         statusView = TextView(this).apply { text = "Idle" }
         val runButton = Button(this).apply {
@@ -61,6 +66,7 @@ class MainActivity : Activity() {
         layout.addView(title)
         layout.addView(networkButton)
         layout.addView(gatewayInput)
+        layout.addView(tokenInput)
         layout.addView(statusView)
         layout.addView(runButton)
         layout.addView(resultView)
@@ -81,6 +87,8 @@ class MainActivity : Activity() {
 
     private fun runLoop() {
         val gateway = gatewayInput.text.toString().trim().trimEnd('/')
+        val token = tokenInput.text.toString().trim()
+        val prefs = getSharedPreferences("pokd_verifier", MODE_PRIVATE)
         executor.execute {
             try {
                 setStatus("step1: identity")
@@ -90,7 +98,7 @@ class MainActivity : Activity() {
                 val id = VerifierIdentity.Identity(tmpId.publicKeyRaw, did)
 
                 setStatus("step2: gateway info")
-                val info = retryConnect(20) { httpGetJson("$gateway/info") }
+                val info = retryConnect(20) { httpGetJson("$gateway/info", authToken = token) }
                 val owner = info.getString("owner_address")
                 val chainId = info.getString("chain_id")
 
@@ -101,7 +109,7 @@ class MainActivity : Activity() {
                     .put("pubkey_hex", pubkeyHex)
                     .put("pop_signature_hex", pop.toHex())
                 try {
-                    retryConnect(3) { httpPostJson("$gateway/register", regBody) }
+                    retryConnect(3) { httpPostJson("$gateway/register", regBody, authToken = token) }
                 } catch (e: Exception) {
                     if (!e.message.orEmpty().contains("already", ignoreCase = true) &&
                         !e.message.orEmpty().contains("duplicate", ignoreCase = true)
@@ -113,7 +121,7 @@ class MainActivity : Activity() {
                 var task: JSONObject? = null
                 for (attempt in 1..15) {
                     try {
-                        task = httpGetJson("$gateway/tasks/next?pubkey_hex=$pubkeyHex", readTimeoutMs = 180_000)
+                        task = httpGetJson("$gateway/tasks/next?pubkey_hex=$pubkeyHex", readTimeoutMs = 180_000, authToken = token)
                         break
                     } catch (e: Exception) {
                         setStatus("step4: waiting for task (${attempt})")
@@ -129,20 +137,24 @@ class MainActivity : Activity() {
                 val deadline = task.getLong("deadline_height")
 
                 setStatus("step5: fetch block + validators")
-                val statusJson = retryConnect(10) { httpGetJson("$gateway/status") }
+                val statusJson = retryConnect(10) { httpGetJson("$gateway/status", authToken = token) }
                 val sync = statusJson.getJSONObject("result").getJSONObject("sync_info")
-                val latestHeight = sync.getString("latest_block_height").toLong()
-                val blockJson = retryConnect(10) { httpGetJson("$gateway/block?height=$latestHeight") }
+                var latestHeight = sync.getString("latest_block_height").toLong()
+                if (latestHeight < 2L) latestHeight = 2L
+                val blockJson = retryConnect(10) { httpGetJson("$gateway/block?height=$latestHeight", authToken = token) }
                 val blockResult = blockJson.getJSONObject("result")
-                val validatorsJson = retryConnect(10) { httpGetJson("$gateway/validators?height=${latestHeight - 1}") }
+                val validatorsJson = retryConnect(10) { httpGetJson("$gateway/validators?height=${latestHeight - 1}", authToken = token) }
                 val validators = BlockVerifier.parseValidators(validatorsJson.getJSONObject("result"))
 
                 setStatus("step6: verify commit signatures on device")
                 val verification = BlockVerifier.verifyBlock(blockResult.getJSONObject("block"), validators, chainId)
                 val result = if (verification.valid) "valid" else "invalid"
                 val resultHash = BlockVerifier.hexToBytes(verification.blockHashHex)
-                val height = latestHeight.coerceAtMost(deadline)
-                val nonce = 1L
+                // last_commit seals commitHeight (latestHeight - 1), matching on-chain LastBlockId.Hash records.
+                val sealedHeight = if (verification.commitHeight > 0L) verification.commitHeight else (latestHeight - 1L)
+                val height = sealedHeight.coerceAtMost(deadline)
+                val nonce = prefs.getLong("nonce_$pubkeyHex", 0L) + 1L
+                prefs.edit().putLong("nonce_$pubkeyHex", nonce).apply()
 
                 setStatus("step7: sign + submit attestation")
                 val signed = CanonicalBytes.attestationBytes(
@@ -164,13 +176,13 @@ class MainActivity : Activity() {
                     .put("height", height)
                     .put("nonce", nonce)
                     .put("signature_hex", signature.toHex())
-                httpPostJson("$gateway/attestations", attBody)
+                httpPostJson("$gateway/attestations", attBody, authToken = token)
 
                 setStatus("step8: poll PoMV")
                 var pomvCount = 0
                 for (attempt in 1..10) {
                     try {
-                        val pomv = httpGetJson("$gateway/pomv?task_id=$taskId")
+                        val pomv = httpGetJson("$gateway/pomv?task_id=$taskId", authToken = token)
                         val records = pomv.optJSONArray("records")
                         pomvCount = records?.length() ?: 0
                         if (pomvCount > 0) break

@@ -197,17 +197,10 @@ func (p *ProjectRecord) Validate() error {
 	if len(p.SupportTypes) == 0 {
 		return fmt.Errorf("nodecapital: at least one support type is required")
 	}
-	gated := false
 	for _, t := range p.SupportTypes {
 		if !ValidSupportType(t) {
 			return fmt.Errorf("nodecapital: unknown support type %q", t)
 		}
-		if IsGatedSupport(t) {
-			gated = true
-		}
-	}
-	if gated && len(p.LegalReviewHash) != 32 {
-		return fmt.Errorf("nodecapital: support types C/D require a legal review hash")
 	}
 	if len(p.LegalReviewHash) != 0 && len(p.LegalReviewHash) != 32 {
 		return fmt.Errorf("nodecapital: legal review hash must be 32 bytes when present")

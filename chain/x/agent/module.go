@@ -116,11 +116,14 @@ func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "RequestApproval", Use: "request-approval"},
 				{RpcMethod: "DecideApproval", Use: "decide-approval"},
 				{RpcMethod: "ExecuteAction", Use: "execute-action"},
+				{RpcMethod: "UpdateParams", Use: "update-params"},
+				{RpcMethod: "RotateAuthority", Use: "rotate-authority"},
 			},
 		},
 		Query: &autocliv1.ServiceCommandDescriptor{
 			Service: "pokd.agent.v1.Query",
 			RpcCommandOptions: []*autocliv1.RpcCommandOptions{
+				{RpcMethod: "Params", Use: "params"},
 				{RpcMethod: "Agent", Use: "agent [agent-did]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "agent_did"}}},
 				{RpcMethod: "Delegation", Use: "delegation [delegation-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "delegation_id"}}},
 				{RpcMethod: "AuditByAgent", Use: "audit-by-agent [agent-did]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "agent_did"}}},

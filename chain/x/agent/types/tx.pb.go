@@ -724,6 +724,190 @@ func (m *MsgExecuteActionResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgExecuteActionResponse proto.InternalMessageInfo
 
+type MsgUpdateParams struct {
+	Signer string  `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
+	Params *Params `protobuf:"bytes,2,opt,name=params,proto3" json:"params,omitempty"`
+}
+
+func (m *MsgUpdateParams) Reset()         { *m = MsgUpdateParams{} }
+func (m *MsgUpdateParams) String() string { return proto.CompactTextString(m) }
+func (*MsgUpdateParams) ProtoMessage()    {}
+func (*MsgUpdateParams) Descriptor() ([]byte, []int) {
+	return fileDescriptor_2fdc614b04a3e55e, []int{12}
+}
+func (m *MsgUpdateParams) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgUpdateParams) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgUpdateParams.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgUpdateParams) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgUpdateParams.Merge(m, src)
+}
+func (m *MsgUpdateParams) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgUpdateParams) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgUpdateParams.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgUpdateParams proto.InternalMessageInfo
+
+func (m *MsgUpdateParams) GetSigner() string {
+	if m != nil {
+		return m.Signer
+	}
+	return ""
+}
+
+func (m *MsgUpdateParams) GetParams() *Params {
+	if m != nil {
+		return m.Params
+	}
+	return nil
+}
+
+type MsgUpdateParamsResponse struct {
+}
+
+func (m *MsgUpdateParamsResponse) Reset()         { *m = MsgUpdateParamsResponse{} }
+func (m *MsgUpdateParamsResponse) String() string { return proto.CompactTextString(m) }
+func (*MsgUpdateParamsResponse) ProtoMessage()    {}
+func (*MsgUpdateParamsResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_2fdc614b04a3e55e, []int{13}
+}
+func (m *MsgUpdateParamsResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgUpdateParamsResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgUpdateParamsResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgUpdateParamsResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgUpdateParamsResponse.Merge(m, src)
+}
+func (m *MsgUpdateParamsResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgUpdateParamsResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgUpdateParamsResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgUpdateParamsResponse proto.InternalMessageInfo
+
+type MsgRotateAuthority struct {
+	Signer              string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
+	NewAuthority        string `protobuf:"bytes,2,opt,name=new_authority,json=newAuthority,proto3" json:"new_authority,omitempty"`
+	ConfirmNewAuthority string `protobuf:"bytes,3,opt,name=confirm_new_authority,json=confirmNewAuthority,proto3" json:"confirm_new_authority,omitempty"`
+}
+
+func (m *MsgRotateAuthority) Reset()         { *m = MsgRotateAuthority{} }
+func (m *MsgRotateAuthority) String() string { return proto.CompactTextString(m) }
+func (*MsgRotateAuthority) ProtoMessage()    {}
+func (*MsgRotateAuthority) Descriptor() ([]byte, []int) {
+	return fileDescriptor_2fdc614b04a3e55e, []int{14}
+}
+func (m *MsgRotateAuthority) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgRotateAuthority) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgRotateAuthority.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgRotateAuthority) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgRotateAuthority.Merge(m, src)
+}
+func (m *MsgRotateAuthority) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgRotateAuthority) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgRotateAuthority.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgRotateAuthority proto.InternalMessageInfo
+
+func (m *MsgRotateAuthority) GetSigner() string {
+	if m != nil {
+		return m.Signer
+	}
+	return ""
+}
+
+func (m *MsgRotateAuthority) GetNewAuthority() string {
+	if m != nil {
+		return m.NewAuthority
+	}
+	return ""
+}
+
+func (m *MsgRotateAuthority) GetConfirmNewAuthority() string {
+	if m != nil {
+		return m.ConfirmNewAuthority
+	}
+	return ""
+}
+
+type MsgRotateAuthorityResponse struct {
+}
+
+func (m *MsgRotateAuthorityResponse) Reset()         { *m = MsgRotateAuthorityResponse{} }
+func (m *MsgRotateAuthorityResponse) String() string { return proto.CompactTextString(m) }
+func (*MsgRotateAuthorityResponse) ProtoMessage()    {}
+func (*MsgRotateAuthorityResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_2fdc614b04a3e55e, []int{15}
+}
+func (m *MsgRotateAuthorityResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgRotateAuthorityResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgRotateAuthorityResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgRotateAuthorityResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgRotateAuthorityResponse.Merge(m, src)
+}
+func (m *MsgRotateAuthorityResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgRotateAuthorityResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgRotateAuthorityResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgRotateAuthorityResponse proto.InternalMessageInfo
+
 func init() {
 	proto.RegisterType((*MsgRegisterAgent)(nil), "pokd.agent.v1.MsgRegisterAgent")
 	proto.RegisterType((*MsgRegisterAgentResponse)(nil), "pokd.agent.v1.MsgRegisterAgentResponse")
@@ -737,61 +921,74 @@ func init() {
 	proto.RegisterType((*MsgDecideApprovalResponse)(nil), "pokd.agent.v1.MsgDecideApprovalResponse")
 	proto.RegisterType((*MsgExecuteAction)(nil), "pokd.agent.v1.MsgExecuteAction")
 	proto.RegisterType((*MsgExecuteActionResponse)(nil), "pokd.agent.v1.MsgExecuteActionResponse")
+	proto.RegisterType((*MsgUpdateParams)(nil), "pokd.agent.v1.MsgUpdateParams")
+	proto.RegisterType((*MsgUpdateParamsResponse)(nil), "pokd.agent.v1.MsgUpdateParamsResponse")
+	proto.RegisterType((*MsgRotateAuthority)(nil), "pokd.agent.v1.MsgRotateAuthority")
+	proto.RegisterType((*MsgRotateAuthorityResponse)(nil), "pokd.agent.v1.MsgRotateAuthorityResponse")
 }
 
 func init() { proto.RegisterFile("pokd/agent/v1/tx.proto", fileDescriptor_2fdc614b04a3e55e) }
 
 var fileDescriptor_2fdc614b04a3e55e = []byte{
-	// 779 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xc4, 0x96, 0xcd, 0x6e, 0xd3, 0x4a,
-	0x14, 0xc7, 0xeb, 0x26, 0xcd, 0x4d, 0x4e, 0x93, 0xb6, 0x99, 0xdb, 0xdb, 0x6b, 0x5c, 0x48, 0x43,
-	0xba, 0x68, 0x1a, 0x89, 0x84, 0x82, 0xd8, 0xb0, 0x4b, 0x9b, 0x4a, 0xb0, 0x88, 0x8a, 0xac, 0x6e,
-	0x8a, 0x90, 0x2c, 0xd7, 0x1e, 0x39, 0x56, 0x93, 0xcc, 0xe0, 0x99, 0x04, 0x77, 0x87, 0x78, 0x02,
-	0x1e, 0xa5, 0x4b, 0x5e, 0x00, 0x09, 0xc4, 0xa6, 0x4b, 0x96, 0xa8, 0x5d, 0xf4, 0x35, 0x90, 0xc7,
-	0x1f, 0x64, 0x9c, 0x94, 0x20, 0x81, 0xc4, 0x26, 0xd2, 0xfc, 0xcf, 0x6f, 0xce, 0x87, 0xcf, 0xf1,
-	0x89, 0x61, 0x83, 0x92, 0x33, 0xbb, 0x65, 0x3a, 0x78, 0xc8, 0x5b, 0xe3, 0xbd, 0x16, 0xf7, 0x9b,
-	0xd4, 0x23, 0x9c, 0xa0, 0x52, 0xa0, 0x37, 0x85, 0xde, 0x1c, 0xef, 0x69, 0xff, 0x5b, 0x84, 0x0d,
-	0x08, 0x6b, 0x0d, 0x98, 0x13, 0x60, 0x03, 0xe6, 0x84, 0x5c, 0xed, 0x1c, 0xd6, 0xba, 0xcc, 0xd1,
-	0xb1, 0xe3, 0x32, 0x8e, 0xbd, 0x76, 0xc0, 0xa3, 0x0d, 0xc8, 0x31, 0xd7, 0x19, 0x62, 0x4f, 0x55,
-	0xaa, 0x4a, 0xbd, 0xa0, 0x47, 0x27, 0xb4, 0x09, 0x05, 0xe1, 0xd0, 0xb0, 0x5d, 0x5b, 0x5d, 0x14,
-	0xa6, 0xbc, 0x10, 0x3a, 0xae, 0x8d, 0xb6, 0xa1, 0x44, 0x3d, 0x77, 0x68, 0xb9, 0xd4, 0xec, 0x0b,
-	0x20, 0x23, 0x80, 0x62, 0x22, 0x76, 0x5c, 0xfb, 0xe9, 0xf2, 0xbb, 0x9b, 0x8b, 0x46, 0xe4, 0xae,
-	0xa6, 0x81, 0x9a, 0x0e, 0xad, 0x63, 0x46, 0xc9, 0x90, 0xe1, 0xda, 0x87, 0x2c, 0xfc, 0xdb, 0x65,
-	0xce, 0x81, 0x87, 0x4d, 0x8e, 0x3b, 0xb8, 0x8f, 0x1d, 0x93, 0xbb, 0x64, 0x78, 0x6b, 0x6a, 0xdb,
-	0x50, 0xb2, 0x13, 0xca, 0x48, 0xd2, 0x2b, 0xfe, 0x10, 0x9f, 0xff, 0x5a, 0x8a, 0x72, 0x91, 0xd9,
-	0x54, 0x91, 0x5b, 0xb0, 0x6c, 0xf6, 0xfb, 0xe4, 0x0d, 0xb6, 0x0d, 0x42, 0x99, 0xba, 0x54, 0xcd,
-	0xd4, 0x0b, 0x3a, 0x44, 0xd2, 0x11, 0x65, 0xe8, 0x09, 0x6c, 0xc4, 0x80, 0x45, 0x46, 0x43, 0x8e,
-	0x3d, 0x6a, 0x7a, 0xdc, 0xc5, 0x4c, 0xcd, 0x09, 0xf6, 0xbf, 0xc8, 0x7a, 0x20, 0x19, 0xd1, 0x2e,
-	0x94, 0x07, 0xa6, 0x6f, 0x98, 0x83, 0x40, 0x36, 0x28, 0xf6, 0x0c, 0xee, 0xab, 0xff, 0x54, 0x95,
-	0x7a, 0x46, 0x5f, 0x19, 0x98, 0x7e, 0x5b, 0xe8, 0x2f, 0xb0, 0x77, 0xec, 0xa3, 0x16, 0xac, 0xa7,
-	0x50, 0x4c, 0x89, 0xd5, 0x53, 0xf3, 0x82, 0x2e, 0x4f, 0xd2, 0x87, 0x81, 0x21, 0xf6, 0x4d, 0x28,
-	0x9b, 0xa0, 0x0b, 0x55, 0xa5, 0x9e, 0x15, 0xbe, 0x8f, 0x28, 0x4b, 0xd0, 0x06, 0x94, 0xb1, 0x4f,
-	0x5d, 0x0f, 0x33, 0xc3, 0xe4, 0x46, 0x0f, 0xbb, 0x4e, 0x8f, 0xab, 0x20, 0x1c, 0xaf, 0x46, 0x86,
-	0x36, 0x7f, 0x26, 0x64, 0xb4, 0x0b, 0x6b, 0xa2, 0x16, 0xc3, 0xc3, 0xd1, 0x43, 0xc6, 0xea, 0x72,
-	0x55, 0xa9, 0xe7, 0xf5, 0x55, 0xa1, 0xeb, 0x89, 0x8c, 0x1e, 0x00, 0x32, 0x29, 0xf5, 0xc8, 0xd8,
-	0xec, 0x1b, 0xbc, 0xe7, 0x61, 0xd6, 0x23, 0x7d, 0x5b, 0x2d, 0x86, 0x09, 0xc7, 0x96, 0xe3, 0xd8,
-	0x80, 0x1e, 0xc2, 0x3a, 0x35, 0x3d, 0xd1, 0x02, 0xa9, 0xa5, 0x25, 0xd1, 0x0c, 0x14, 0xda, 0x3a,
-	0x13, 0x8d, 0x95, 0xc7, 0xea, 0x1e, 0x6c, 0xce, 0x98, 0x9c, 0x64, 0xb2, 0x0c, 0x31, 0x58, 0x3a,
-	0x1e, 0x93, 0xb3, 0x3f, 0x35, 0x58, 0xb3, 0xe2, 0xa7, 0x03, 0x24, 0xf1, 0xbf, 0x28, 0x80, 0x84,
-	0xfd, 0xf5, 0x08, 0x33, 0xde, 0x8e, 0xaa, 0xbf, 0x35, 0x7e, 0x30, 0x71, 0xf1, 0xb3, 0x4b, 0xa2,
-	0x43, 0x2c, 0x85, 0x43, 0x2d, 0x27, 0x98, 0x99, 0x31, 0xf9, 0x2b, 0xb0, 0x48, 0x68, 0x34, 0xcd,
-	0x8b, 0x84, 0xa2, 0x1a, 0x14, 0x27, 0xc6, 0xf3, 0x5c, 0x5d, 0x0a, 0xef, 0x4c, 0x6a, 0x41, 0x46,
-	0xe1, 0x90, 0xa9, 0x39, 0xd1, 0xa9, 0xe8, 0x24, 0x17, 0x7b, 0x17, 0xb4, 0xe9, 0x62, 0x92, 0x5a,
-	0x47, 0x50, 0xee, 0x32, 0xa7, 0x83, 0x2d, 0xd7, 0xc6, 0xbf, 0x5f, 0xa9, 0x06, 0xf9, 0xf0, 0x84,
-	0xc3, 0x22, 0xf3, 0x7a, 0x72, 0x96, 0x93, 0xda, 0x84, 0x3b, 0x53, 0x61, 0x93, 0x9c, 0x3e, 0x2a,
-	0x62, 0xe3, 0x1d, 0xfa, 0xd8, 0x1a, 0x71, 0xdc, 0xb6, 0x7e, 0xda, 0xfd, 0x60, 0x19, 0x58, 0x72,
-	0xe7, 0xf3, 0xa1, 0xf0, 0xd7, 0x9f, 0x7c, 0xb8, 0x3d, 0xa5, 0x32, 0xe2, 0x1a, 0x1f, 0x7d, 0xce,
-	0x42, 0xa6, 0xcb, 0x1c, 0x74, 0x02, 0x25, 0x79, 0xb3, 0x6f, 0x35, 0xa5, 0xbf, 0x85, 0x66, 0x7a,
-	0xff, 0x6a, 0x3b, 0x73, 0x80, 0x38, 0x04, 0x3a, 0x85, 0xb5, 0xa9, 0xe5, 0x5c, 0x9b, 0xbe, 0x9c,
-	0x66, 0xb4, 0xc6, 0x7c, 0x66, 0x32, 0xc6, 0xd4, 0x7b, 0x5a, 0x9b, 0x95, 0xa0, 0xcc, 0x68, 0x8d,
-	0xf9, 0x4c, 0x12, 0xc3, 0x80, 0xd5, 0xf4, 0xab, 0x78, 0x7f, 0xd6, 0x75, 0x09, 0xd1, 0x76, 0xe7,
-	0x22, 0x49, 0x80, 0x57, 0xb0, 0x92, 0x7a, 0x01, 0xaa, 0xd3, 0x97, 0x65, 0x42, 0xab, 0xcf, 0x23,
-	0x12, 0xef, 0x27, 0x50, 0x92, 0x27, 0x79, 0x46, 0x87, 0x25, 0x40, 0xdb, 0x99, 0x03, 0xc4, 0xae,
-	0xb5, 0xa5, 0xb7, 0x37, 0x17, 0x0d, 0x65, 0x7f, 0xff, 0xd3, 0x55, 0x45, 0xb9, 0xbc, 0xaa, 0x28,
-	0xdf, 0xae, 0x2a, 0xca, 0xfb, 0xeb, 0xca, 0xc2, 0xe5, 0x75, 0x65, 0xe1, 0xeb, 0x75, 0x65, 0xe1,
-	0x65, 0xdd, 0x71, 0x79, 0x6f, 0x74, 0xda, 0xb4, 0xc8, 0xa0, 0x25, 0xbe, 0x42, 0xc4, 0x8f, 0xd5,
-	0x33, 0xdd, 0x61, 0xcb, 0x8f, 0x3e, 0x49, 0xf8, 0x39, 0xc5, 0xec, 0x34, 0x27, 0xbe, 0x35, 0x1e,
-	0x7f, 0x1f, 0x00, 0xc8, 0x15, 0xae, 0x25, 0xad, 0x08, 0x00, 0x00,
+	// 914 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xc4, 0x96, 0x4f, 0x6f, 0x1b, 0x45,
+	0x14, 0xc0, 0xb3, 0x71, 0x62, 0x9c, 0x17, 0x3b, 0x7f, 0xb6, 0x4d, 0xba, 0xd9, 0x80, 0x6b, 0x5c,
+	0x89, 0x3a, 0x96, 0x6a, 0xd3, 0x20, 0x2e, 0xdc, 0xdc, 0xba, 0x12, 0x1c, 0x4c, 0xab, 0x55, 0x41,
+	0x2a, 0x42, 0x5a, 0x4d, 0x76, 0x1f, 0xeb, 0x55, 0xed, 0x9d, 0x61, 0x66, 0x9c, 0x38, 0x37, 0xd4,
+	0x4f, 0x80, 0xf8, 0x24, 0x3d, 0xf2, 0x05, 0x90, 0x90, 0xb8, 0xf4, 0xc8, 0x11, 0x25, 0x87, 0x7e,
+	0x0d, 0xe4, 0xd9, 0xdd, 0xa9, 0x67, 0xed, 0xd4, 0x48, 0x20, 0x71, 0x59, 0x69, 0xde, 0xfb, 0xbd,
+	0x79, 0x7f, 0x67, 0x66, 0xe1, 0x90, 0xd1, 0x97, 0x61, 0x97, 0x44, 0x98, 0xc8, 0xee, 0xf9, 0xc3,
+	0xae, 0x9c, 0x76, 0x18, 0xa7, 0x92, 0xda, 0xb5, 0x99, 0xbc, 0xa3, 0xe4, 0x9d, 0xf3, 0x87, 0xee,
+	0x9d, 0x80, 0x8a, 0x31, 0x15, 0xdd, 0xb1, 0x88, 0x66, 0xd8, 0x58, 0x44, 0x29, 0xe7, 0x1e, 0x99,
+	0xf6, 0xa9, 0x81, 0x52, 0x35, 0x2f, 0x61, 0x6f, 0x20, 0x22, 0x0f, 0xa3, 0x58, 0x48, 0xe4, 0xbd,
+	0x99, 0xc6, 0x3e, 0x84, 0xb2, 0x88, 0xa3, 0x04, 0xb9, 0x63, 0x35, 0xac, 0xd6, 0x96, 0x97, 0xad,
+	0xec, 0x63, 0xd8, 0x52, 0xa6, 0x7e, 0x18, 0x87, 0xce, 0xba, 0x52, 0x55, 0x94, 0xa0, 0x1f, 0x87,
+	0xf6, 0x3d, 0xa8, 0x31, 0x1e, 0x27, 0x41, 0xcc, 0xc8, 0x48, 0x01, 0x25, 0x05, 0x54, 0xb5, 0xb0,
+	0x1f, 0x87, 0x5f, 0x6c, 0xbf, 0x7a, 0xfb, 0xba, 0x9d, 0x6d, 0xd7, 0x74, 0xc1, 0x29, 0xba, 0xf6,
+	0x50, 0x30, 0x9a, 0x08, 0x6c, 0xfe, 0xba, 0x01, 0xb7, 0x06, 0x22, 0x7a, 0xcc, 0x91, 0x48, 0xec,
+	0xe3, 0x08, 0x23, 0x22, 0x63, 0x9a, 0xdc, 0x18, 0xda, 0x3d, 0xa8, 0x85, 0x9a, 0xf2, 0x75, 0x78,
+	0xd5, 0x77, 0xc2, 0xaf, 0xfe, 0x59, 0x88, 0x66, 0x92, 0x1b, 0x85, 0x24, 0xef, 0xc2, 0x36, 0x19,
+	0x8d, 0xe8, 0x05, 0x86, 0x3e, 0x65, 0xc2, 0xd9, 0x6c, 0x94, 0x5a, 0x5b, 0x1e, 0x64, 0xa2, 0xa7,
+	0x4c, 0xd8, 0x9f, 0xc3, 0x61, 0x0e, 0x04, 0x74, 0x92, 0x48, 0xe4, 0x8c, 0x70, 0x19, 0xa3, 0x70,
+	0xca, 0x8a, 0x3d, 0xc8, 0xb4, 0x8f, 0x0d, 0xa5, 0x7d, 0x02, 0xfb, 0x63, 0x32, 0xf5, 0xc9, 0x78,
+	0x26, 0xf6, 0x19, 0x72, 0x5f, 0x4e, 0x9d, 0x0f, 0x1a, 0x56, 0xab, 0xe4, 0xed, 0x8c, 0xc9, 0xb4,
+	0xa7, 0xe4, 0xcf, 0x90, 0x3f, 0x9f, 0xda, 0x5d, 0xb8, 0x5d, 0x40, 0x91, 0xd1, 0x60, 0xe8, 0x54,
+	0x14, 0xbd, 0x3f, 0x4f, 0x3f, 0x99, 0x29, 0xf2, 0xbd, 0x29, 0x13, 0x73, 0xf4, 0x56, 0xc3, 0x6a,
+	0x6d, 0xa8, 0xbd, 0x9f, 0x32, 0xa1, 0xd1, 0x36, 0xec, 0xe3, 0x94, 0xc5, 0x1c, 0x85, 0x4f, 0xa4,
+	0x3f, 0xc4, 0x38, 0x1a, 0x4a, 0x07, 0xd4, 0xc6, 0xbb, 0x99, 0xa2, 0x27, 0xbf, 0x54, 0x62, 0xfb,
+	0x04, 0xf6, 0x54, 0x2e, 0x3e, 0xc7, 0xac, 0xc8, 0xe8, 0x6c, 0x37, 0xac, 0x56, 0xc5, 0xdb, 0x55,
+	0x72, 0x4f, 0x8b, 0xed, 0x07, 0x60, 0x13, 0xc6, 0x38, 0x3d, 0x27, 0x23, 0x5f, 0x0e, 0x39, 0x8a,
+	0x21, 0x1d, 0x85, 0x4e, 0x35, 0x0d, 0x38, 0xd7, 0x3c, 0xcf, 0x15, 0xf6, 0xa7, 0x70, 0x9b, 0x11,
+	0xae, 0x5a, 0x60, 0xb4, 0xb4, 0xa6, 0x9a, 0x61, 0xa7, 0xba, 0xfe, 0x5c, 0x63, 0xcd, 0xb1, 0xfa,
+	0x08, 0x8e, 0x97, 0x4c, 0x8e, 0x9e, 0x2c, 0x5f, 0x0d, 0x96, 0x87, 0xe7, 0xf4, 0xe5, 0x7f, 0x35,
+	0x58, 0xcb, 0xfc, 0x17, 0x1d, 0x68, 0xff, 0x7f, 0x58, 0x60, 0x2b, 0xfd, 0x8f, 0x13, 0x14, 0xb2,
+	0x97, 0x65, 0x7f, 0xa3, 0xff, 0xd9, 0xc4, 0xe5, 0xb5, 0xd3, 0xde, 0x21, 0x17, 0xa5, 0x43, 0x6d,
+	0x06, 0x58, 0x5a, 0x32, 0xf9, 0x3b, 0xb0, 0x4e, 0x59, 0x36, 0xcd, 0xeb, 0x94, 0xd9, 0x4d, 0xa8,
+	0xce, 0x8d, 0xe7, 0xa5, 0xb3, 0x99, 0xda, 0xcc, 0xcb, 0x66, 0x11, 0xa5, 0x43, 0xe6, 0x94, 0x55,
+	0xa7, 0xb2, 0x95, 0x99, 0xec, 0x87, 0xe0, 0x2e, 0x26, 0xa3, 0x73, 0x9d, 0xc0, 0xfe, 0x40, 0x44,
+	0x7d, 0x0c, 0xe2, 0x10, 0xff, 0x7d, 0xa6, 0x2e, 0x54, 0xd2, 0x15, 0xa6, 0x49, 0x56, 0x3c, 0xbd,
+	0x36, 0x83, 0x3a, 0x86, 0xa3, 0x05, 0xb7, 0x3a, 0xa6, 0xdf, 0x2c, 0x75, 0xe3, 0x3d, 0x99, 0x62,
+	0x30, 0x91, 0xd8, 0x0b, 0xde, 0xdb, 0xfd, 0xd9, 0x65, 0x10, 0x98, 0x9d, 0xaf, 0xa4, 0x82, 0xff,
+	0xbd, 0xf2, 0xe9, 0xed, 0x69, 0xa4, 0xa1, 0x73, 0x44, 0xd8, 0x1d, 0x88, 0xe8, 0x1b, 0x16, 0x12,
+	0x89, 0xcf, 0x08, 0x27, 0x63, 0x71, 0x63, 0x86, 0x0f, 0xa0, 0xcc, 0x14, 0xa1, 0xd2, 0xdb, 0x3e,
+	0x3d, 0xe8, 0x18, 0x6f, 0x4a, 0x27, 0x35, 0xf7, 0x32, 0xc8, 0x0c, 0xe1, 0x08, 0xee, 0x14, 0xdc,
+	0xe8, 0x08, 0x7e, 0xc9, 0xa6, 0x9c, 0x4a, 0x22, 0xb1, 0x37, 0x91, 0x43, 0xca, 0xe3, 0x34, 0xb3,
+	0x9b, 0x4e, 0x59, 0x82, 0x17, 0x3e, 0xc9, 0xc1, 0xfc, 0x94, 0x25, 0x78, 0xf1, 0xce, 0xf8, 0x14,
+	0x0e, 0x02, 0x9a, 0xfc, 0x10, 0xf3, 0xb1, 0x6f, 0xc2, 0x69, 0xdd, 0x6f, 0x65, 0xca, 0xaf, 0xe7,
+	0x6c, 0x96, 0x0e, 0xab, 0x19, 0x53, 0x1e, 0xf2, 0xe9, 0xab, 0x32, 0x94, 0x06, 0x22, 0xb2, 0x5f,
+	0x40, 0xcd, 0x7c, 0x0e, 0xef, 0x16, 0x4a, 0x52, 0x7c, 0xb4, 0xdc, 0xfb, 0x2b, 0x80, 0xdc, 0x85,
+	0x7d, 0x06, 0x7b, 0x0b, 0x2f, 0x5a, 0x73, 0xd1, 0xb8, 0xc8, 0xb8, 0xed, 0xd5, 0xcc, 0xbc, 0x8f,
+	0x85, 0xcb, 0xad, 0xb9, 0x2c, 0x40, 0x93, 0x71, 0xdb, 0xab, 0x19, 0xed, 0xc3, 0x87, 0xdd, 0xe2,
+	0xfd, 0xf5, 0xf1, 0x32, 0x73, 0x03, 0x71, 0x4f, 0x56, 0x22, 0xda, 0xc1, 0xf7, 0xb0, 0x53, 0xb8,
+	0x35, 0x1a, 0x8b, 0xc6, 0x26, 0xe1, 0xb6, 0x56, 0x11, 0x7a, 0xf7, 0x17, 0x50, 0x33, 0x8f, 0xff,
+	0x92, 0x0e, 0x1b, 0x80, 0x7b, 0x7f, 0x05, 0xa0, 0xb7, 0xfe, 0x16, 0xaa, 0xc6, 0xb1, 0xab, 0x2f,
+	0x1a, 0xce, 0xeb, 0xdd, 0x4f, 0xde, 0xaf, 0x37, 0x2a, 0x5e, 0x38, 0x4b, 0xcb, 0x2a, 0x6e, 0x22,
+	0xee, 0xc9, 0x4a, 0x24, 0x77, 0xe0, 0x6e, 0xfe, 0xf4, 0xf6, 0x75, 0xdb, 0x7a, 0xf4, 0xe8, 0xf7,
+	0xab, 0xba, 0xf5, 0xe6, 0xaa, 0x6e, 0xfd, 0x75, 0x55, 0xb7, 0x7e, 0xbe, 0xae, 0xaf, 0xbd, 0xb9,
+	0xae, 0xaf, 0xfd, 0x79, 0x5d, 0x5f, 0xfb, 0xae, 0x15, 0xc5, 0x72, 0x38, 0x39, 0xeb, 0x04, 0x74,
+	0xdc, 0x55, 0xbf, 0x93, 0xea, 0x13, 0x0c, 0x49, 0x9c, 0x74, 0xa7, 0xd9, 0xbf, 0xa5, 0xbc, 0x64,
+	0x28, 0xce, 0xca, 0xea, 0xcf, 0xf2, 0xb3, 0xbf, 0x07, 0x00, 0xa8, 0xcf, 0xd8, 0x0c, 0xb6, 0x0a,
+	0x00, 0x00,
 }
 
 // Reference imports to suppress errors if they are not otherwise used.
@@ -812,6 +1009,8 @@ type MsgClient interface {
 	RequestApproval(ctx context.Context, in *MsgRequestApproval, opts ...grpc.CallOption) (*MsgRequestApprovalResponse, error)
 	DecideApproval(ctx context.Context, in *MsgDecideApproval, opts ...grpc.CallOption) (*MsgDecideApprovalResponse, error)
 	ExecuteAction(ctx context.Context, in *MsgExecuteAction, opts ...grpc.CallOption) (*MsgExecuteActionResponse, error)
+	UpdateParams(ctx context.Context, in *MsgUpdateParams, opts ...grpc.CallOption) (*MsgUpdateParamsResponse, error)
+	RotateAuthority(ctx context.Context, in *MsgRotateAuthority, opts ...grpc.CallOption) (*MsgRotateAuthorityResponse, error)
 }
 
 type msgClient struct {
@@ -876,6 +1075,24 @@ func (c *msgClient) ExecuteAction(ctx context.Context, in *MsgExecuteAction, opt
 	return out, nil
 }
 
+func (c *msgClient) UpdateParams(ctx context.Context, in *MsgUpdateParams, opts ...grpc.CallOption) (*MsgUpdateParamsResponse, error) {
+	out := new(MsgUpdateParamsResponse)
+	err := c.cc.Invoke(ctx, "/pokd.agent.v1.Msg/UpdateParams", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) RotateAuthority(ctx context.Context, in *MsgRotateAuthority, opts ...grpc.CallOption) (*MsgRotateAuthorityResponse, error) {
+	out := new(MsgRotateAuthorityResponse)
+	err := c.cc.Invoke(ctx, "/pokd.agent.v1.Msg/RotateAuthority", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // MsgServer is the server API for Msg service.
 type MsgServer interface {
 	RegisterAgent(context.Context, *MsgRegisterAgent) (*MsgRegisterAgentResponse, error)
@@ -884,6 +1101,8 @@ type MsgServer interface {
 	RequestApproval(context.Context, *MsgRequestApproval) (*MsgRequestApprovalResponse, error)
 	DecideApproval(context.Context, *MsgDecideApproval) (*MsgDecideApprovalResponse, error)
 	ExecuteAction(context.Context, *MsgExecuteAction) (*MsgExecuteActionResponse, error)
+	UpdateParams(context.Context, *MsgUpdateParams) (*MsgUpdateParamsResponse, error)
+	RotateAuthority(context.Context, *MsgRotateAuthority) (*MsgRotateAuthorityResponse, error)
 }
 
 // UnimplementedMsgServer can be embedded to have forward compatible implementations.
@@ -907,6 +1126,12 @@ func (*UnimplementedMsgServer) DecideApproval(ctx context.Context, req *MsgDecid
 }
 func (*UnimplementedMsgServer) ExecuteAction(ctx context.Context, req *MsgExecuteAction) (*MsgExecuteActionResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ExecuteAction not implemented")
+}
+func (*UnimplementedMsgServer) UpdateParams(ctx context.Context, req *MsgUpdateParams) (*MsgUpdateParamsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateParams not implemented")
+}
+func (*UnimplementedMsgServer) RotateAuthority(ctx context.Context, req *MsgRotateAuthority) (*MsgRotateAuthorityResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RotateAuthority not implemented")
 }
 
 func RegisterMsgServer(s grpc1.Server, srv MsgServer) {
@@ -1021,6 +1246,42 @@ func _Msg_ExecuteAction_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Msg_UpdateParams_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgUpdateParams)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).UpdateParams(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/pokd.agent.v1.Msg/UpdateParams",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).UpdateParams(ctx, req.(*MsgUpdateParams))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_RotateAuthority_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgRotateAuthority)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).RotateAuthority(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/pokd.agent.v1.Msg/RotateAuthority",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).RotateAuthority(ctx, req.(*MsgRotateAuthority))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 var Msg_serviceDesc = _Msg_serviceDesc
 var _Msg_serviceDesc = grpc.ServiceDesc{
 	ServiceName: "pokd.agent.v1.Msg",
@@ -1049,6 +1310,14 @@ var _Msg_serviceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ExecuteAction",
 			Handler:    _Msg_ExecuteAction_Handler,
+		},
+		{
+			MethodName: "UpdateParams",
+			Handler:    _Msg_UpdateParams_Handler,
+		},
+		{
+			MethodName: "RotateAuthority",
+			Handler:    _Msg_RotateAuthority_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
@@ -1558,6 +1827,138 @@ func (m *MsgExecuteActionResponse) MarshalToSizedBuffer(dAtA []byte) (int, error
 	return len(dAtA) - i, nil
 }
 
+func (m *MsgUpdateParams) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgUpdateParams) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgUpdateParams) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Params != nil {
+		{
+			size, err := m.Params.MarshalToSizedBuffer(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = encodeVarintTx(dAtA, i, uint64(size))
+		}
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Signer) > 0 {
+		i -= len(m.Signer)
+		copy(dAtA[i:], m.Signer)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Signer)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgUpdateParamsResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgUpdateParamsResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgUpdateParamsResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgRotateAuthority) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgRotateAuthority) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgRotateAuthority) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.ConfirmNewAuthority) > 0 {
+		i -= len(m.ConfirmNewAuthority)
+		copy(dAtA[i:], m.ConfirmNewAuthority)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.ConfirmNewAuthority)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.NewAuthority) > 0 {
+		i -= len(m.NewAuthority)
+		copy(dAtA[i:], m.NewAuthority)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.NewAuthority)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Signer) > 0 {
+		i -= len(m.Signer)
+		copy(dAtA[i:], m.Signer)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Signer)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgRotateAuthorityResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgRotateAuthorityResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgRotateAuthorityResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	return len(dAtA) - i, nil
+}
+
 func encodeVarintTx(dAtA []byte, offset int, v uint64) int {
 	offset -= sovTx(v)
 	base := offset
@@ -1796,6 +2197,62 @@ func (m *MsgExecuteAction) Size() (n int) {
 }
 
 func (m *MsgExecuteActionResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	return n
+}
+
+func (m *MsgUpdateParams) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Signer)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	if m.Params != nil {
+		l = m.Params.Size()
+		n += 1 + l + sovTx(uint64(l))
+	}
+	return n
+}
+
+func (m *MsgUpdateParamsResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	return n
+}
+
+func (m *MsgRotateAuthority) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Signer)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.NewAuthority)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.ConfirmNewAuthority)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	return n
+}
+
+func (m *MsgRotateAuthorityResponse) Size() (n int) {
 	if m == nil {
 		return 0
 	}
@@ -3328,6 +3785,370 @@ func (m *MsgExecuteActionResponse) Unmarshal(dAtA []byte) error {
 		}
 		if fieldNum <= 0 {
 			return fmt.Errorf("proto: MsgExecuteActionResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgUpdateParams) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgUpdateParams: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgUpdateParams: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Signer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Signer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Params", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			if m.Params == nil {
+				m.Params = &Params{}
+			}
+			if err := m.Params.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgUpdateParamsResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgUpdateParamsResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgUpdateParamsResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgRotateAuthority) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgRotateAuthority: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgRotateAuthority: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Signer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Signer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NewAuthority", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.NewAuthority = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ConfirmNewAuthority", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.ConfirmNewAuthority = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgRotateAuthorityResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgRotateAuthorityResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgRotateAuthorityResponse: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
 		default:

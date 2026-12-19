@@ -1,0 +1,147 @@
+services:
+  pokdd:
+    build:
+      context: ../..
+      dockerfile: deploy/mainnet/Dockerfile
+    image: pokd-node:mainnet
+    container_name: pokd-node
+    restart: unless-stopped
+    environment:
+      DAEMON_NAME: pokdd
+      DAEMON_HOME: /var/lib/pokd/chain
+      DAEMON_ALLOW_DOWNLOAD_BINARIES: "false"
+      DAEMON_RESTART_AFTER_UPGRADE: "true"
+      UNSAFE_SKIP_BACKUP: "false"
+    command:
+      - cosmovisor
+      - run
+      - start
+      - --home
+      - /var/lib/pokd/chain
+      - --rpc.laddr
+      - tcp://0.0.0.0:26657
+      - --p2p.laddr
+      - tcp://0.0.0.0:26656
+      - --api.enable=true
+      - --minimum-gas-prices
+      - 0.0025upokd
+    volumes:
+      - pokd_chain_data:/var/lib/pokd/chain
+    ports:
+      - "26656:26656"
+      - "127.0.0.1:26657:26657"
+      - "127.0.0.1:1317:1317"
+      - "127.0.0.1:26660:26660"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:26657/status | jq -e '.result.sync_info.catching_up == false'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  mobilegw:
+    image: pokd-node:mainnet
+    container_name: pokd-mobilegw
+    depends_on:
+      pokdd:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      POKD_GATEWAY_TOKEN: ${POKD_GATEWAY_TOKEN:?must set strong API token}
+      POKD_WEBHOOK_SECRETS_JSON: ${POKD_WEBHOOK_SECRETS_JSON:?must set per-provider HMAC secrets}
+      POKD_ERC20_CONTRACTS_JSON: ${POKD_ERC20_CONTRACTS_JSON:-{}}
+    command:
+      - mobilegw
+      - -pokdd=/usr/local/bin/pokdd
+      - -home=/var/lib/pokd/relayer
+      - -chain-id=${POKD_CHAIN_ID:-pokd-mainnet-1}
+      - -node=tcp://pokdd:26657
+      - -rpc=http://pokdd:26657
+      - -listen=0.0.0.0:8080
+      - -account=${POKD_RELAYER_ACCOUNT:-relayer}
+      - -keyring-backend=os
+      - -fees=1000upokd
+      - -strict-webhooks
+      - -state-file=/var/lib/pokd/relayer/mobilegw-state.json
+    volumes:
+      - pokd_relayer_data:/var/lib/pokd/relayer
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  evtwebhook:
+    image: pokd-node:mainnet
+    container_name: pokd-evtwebhook
+    depends_on:
+      pokdd:
+        condition: service_healthy
+    restart: unless-stopped
+    command:
+      - evtwebhook
+      - -node=tcp://pokdd:26657
+      - -chain-id=${POKD_CHAIN_ID:-pokd-mainnet-1}
+      - -config=/etc/pokd/evtwebhook-subscriptions.json
+    volumes:
+      - ./evtwebhook-subscriptions.json:/etc/pokd/evtwebhook-subscriptions.json:ro
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: pokd-reality-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pokd_reality
+      POSTGRES_USER: pokd
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?must set database password}
+    volumes:
+      - pokd_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pokd -d pokd_reality"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  realityd:
+    image: pokd-node:mainnet
+    container_name: pokd-realityd
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pokdd:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      POKD_REALITY_TOKEN: ${POKD_REALITY_TOKEN:?must set reality API token}
+    command:
+      - realityd
+      - -listen=0.0.0.0:8090
+      - -store=postgres
+      - -db=postgres://pokd:${POSTGRES_PASSWORD}@postgres:5432/pokd_reality?sslmode=disable
+      - -rpc=http://pokdd:26657
+      - -provider-secrets=${POKD_REALITY_PROVIDER_SECRETS:?must set provider HMAC secrets}
+    ports:
+      - "127.0.0.1:8090:8090"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: pokd-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: pokd-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?must set grafana admin password}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/pokd-mainnet.json:/var/lib/grafana/dashboards/pokd-mainnet.json:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  pokd_chain_data:
+  pokd_relayer_data:
+  pokd_pg_data:

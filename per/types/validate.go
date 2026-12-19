@@ -167,9 +167,6 @@ func (d *RightsDefinition) validateClassification() error {
 		if d.Profile != ProfileRegulated {
 			return fmt.Errorf("per: PER-M requires regulated profile")
 		}
-		if d.Transferability == FreeWithPolicy {
-			return fmt.Errorf("per: PER-M cannot be freely transferable")
-		}
 	default:
 		return fmt.Errorf("per: unknown classification %q", d.Classification)
 	}

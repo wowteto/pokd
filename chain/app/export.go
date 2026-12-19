@@ -8,11 +8,9 @@ import (
 	servertypes "github.com/cosmos/cosmos-sdk/server/types"
 )
 
-// ExportAppStateAndValidators exports the application genesis state.
-//
-// Milestone 1 has a static CometBFT validator set and no staking module, so no
-// validator updates are exported. The validator set must be configured in the
-// CometBFT genesis file when starting a network from an export.
+// ExportAppStateAndValidators exports the application genesis state and the
+// live consensus validator set managed by x/authority so exported genesis files
+// preserve runtime validator additions, removals, power changes, and key rotations.
 func (app *POKDApp) ExportAppStateAndValidators(forZeroHeight bool, _, modulesToExport []string) (servertypes.ExportedApp, error) {
 	ctx := app.NewContextLegacy(true, cmtproto.Header{Height: app.LastBlockHeight()})
 
@@ -31,9 +29,14 @@ func (app *POKDApp) ExportAppStateAndValidators(forZeroHeight bool, _, modulesTo
 		return servertypes.ExportedApp{}, err
 	}
 
+	validators, err := app.exportValidators(ctx)
+	if err != nil {
+		return servertypes.ExportedApp{}, err
+	}
+
 	return servertypes.ExportedApp{
 		AppState:        appState,
-		Validators:      nil,
+		Validators:      validators,
 		Height:          height,
 		ConsensusParams: app.GetConsensusParams(ctx),
 	}, nil

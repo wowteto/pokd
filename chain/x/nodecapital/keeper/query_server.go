@@ -22,6 +22,19 @@ func NewQueryServer(k Keeper) types.QueryServer {
 
 var _ types.QueryServer = (*queryServer)(nil)
 
+const (
+	defaultQueryLimit = 50
+	maxQueryLimit     = 200
+)
+
+func (q queryServer) Params(ctx context.Context, _ *types.QueryParamsRequest) (*types.QueryParamsResponse, error) {
+	params, err := q.GetParams(sdk.UnwrapSDKContext(ctx))
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &types.QueryParamsResponse{Params: params}, nil
+}
+
 func (q queryServer) Node(ctx context.Context, req *types.QueryNodeRequest) (*types.QueryNodeResponse, error) {
 	if req == nil || req.NodeId == "" {
 		return nil, status.Error(codes.InvalidArgument, "node_id is required")
@@ -58,7 +71,24 @@ func (q queryServer) SupportIntents(ctx context.Context, req *types.QuerySupport
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	return &types.QuerySupportIntentsResponse{Intents: intents}, nil
+	limit := defaultQueryLimit
+	if req.Limit > 0 {
+		limit = int(req.Limit)
+	}
+	if limit > maxQueryLimit {
+		limit = maxQueryLimit
+	}
+	out := make([]*types.SupportIntentRecord, 0, len(intents))
+	for _, it := range intents {
+		if req.StartAfter != "" && it.IntentId <= req.StartAfter {
+			continue
+		}
+		out = append(out, it)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return &types.QuerySupportIntentsResponse{Intents: out}, nil
 }
 
 func (q queryServer) Order(ctx context.Context, req *types.QueryOrderRequest) (*types.QueryOrderResponse, error) {

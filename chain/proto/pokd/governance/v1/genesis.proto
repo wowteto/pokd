@@ -13,4 +13,6 @@ message GenesisState {
   repeated MemberRecord members = 3;
   repeated ProposalRecord proposals = 4;
   repeated VoteRecord votes = 5;
+  repeated EmergencySnapshotRecord emergency_snapshots = 6;
+  repeated ProposalVoterSnapshot eligible_voters = 7;
 }

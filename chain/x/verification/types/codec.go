@@ -26,6 +26,8 @@ func RegisterInterfaces(registry codectypes.InterfaceRegistry) {
 		&MsgSubmitAttestation{},
 		&MsgOpenDispute{},
 		&MsgResolveDispute{},
+		&MsgUpdateParams{},
+		&MsgRotateAuthority{},
 	)
 	msgservice.RegisterMsgServiceDesc(registry, &_Msg_serviceDesc)
 }

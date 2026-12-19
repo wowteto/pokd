@@ -27,6 +27,86 @@ var _ = math.Inf
 // proto package needs to be updated.
 const _ = proto.GoGoProtoPackageIsVersion3 // please upgrade the proto package
 
+type QueryParamsRequest struct {
+}
+
+func (m *QueryParamsRequest) Reset()         { *m = QueryParamsRequest{} }
+func (m *QueryParamsRequest) String() string { return proto.CompactTextString(m) }
+func (*QueryParamsRequest) ProtoMessage()    {}
+func (*QueryParamsRequest) Descriptor() ([]byte, []int) {
+	return fileDescriptor_e1682ee3a80572c5, []int{0}
+}
+func (m *QueryParamsRequest) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *QueryParamsRequest) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_QueryParamsRequest.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *QueryParamsRequest) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_QueryParamsRequest.Merge(m, src)
+}
+func (m *QueryParamsRequest) XXX_Size() int {
+	return m.Size()
+}
+func (m *QueryParamsRequest) XXX_DiscardUnknown() {
+	xxx_messageInfo_QueryParamsRequest.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_QueryParamsRequest proto.InternalMessageInfo
+
+type QueryParamsResponse struct {
+	Params *Params `protobuf:"bytes,1,opt,name=params,proto3" json:"params,omitempty"`
+}
+
+func (m *QueryParamsResponse) Reset()         { *m = QueryParamsResponse{} }
+func (m *QueryParamsResponse) String() string { return proto.CompactTextString(m) }
+func (*QueryParamsResponse) ProtoMessage()    {}
+func (*QueryParamsResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_e1682ee3a80572c5, []int{1}
+}
+func (m *QueryParamsResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *QueryParamsResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_QueryParamsResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *QueryParamsResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_QueryParamsResponse.Merge(m, src)
+}
+func (m *QueryParamsResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *QueryParamsResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_QueryParamsResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_QueryParamsResponse proto.InternalMessageInfo
+
+func (m *QueryParamsResponse) GetParams() *Params {
+	if m != nil {
+		return m.Params
+	}
+	return nil
+}
+
 type QueryTaskRequest struct {
 	TaskId string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
 }
@@ -35,7 +115,7 @@ func (m *QueryTaskRequest) Reset()         { *m = QueryTaskRequest{} }
 func (m *QueryTaskRequest) String() string { return proto.CompactTextString(m) }
 func (*QueryTaskRequest) ProtoMessage()    {}
 func (*QueryTaskRequest) Descriptor() ([]byte, []int) {
-	return fileDescriptor_e1682ee3a80572c5, []int{0}
+	return fileDescriptor_e1682ee3a80572c5, []int{2}
 }
 func (m *QueryTaskRequest) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -79,7 +159,7 @@ func (m *QueryTaskResponse) Reset()         { *m = QueryTaskResponse{} }
 func (m *QueryTaskResponse) String() string { return proto.CompactTextString(m) }
 func (*QueryTaskResponse) ProtoMessage()    {}
 func (*QueryTaskResponse) Descriptor() ([]byte, []int) {
-	return fileDescriptor_e1682ee3a80572c5, []int{1}
+	return fileDescriptor_e1682ee3a80572c5, []int{3}
 }
 func (m *QueryTaskResponse) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -116,14 +196,16 @@ func (m *QueryTaskResponse) GetTask() *TaskRecord {
 }
 
 type QueryAttestationsRequest struct {
-	TaskId string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	TaskId     string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	Limit      uint32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	StartAfter string `protobuf:"bytes,3,opt,name=start_after,json=startAfter,proto3" json:"start_after,omitempty"`
 }
 
 func (m *QueryAttestationsRequest) Reset()         { *m = QueryAttestationsRequest{} }
 func (m *QueryAttestationsRequest) String() string { return proto.CompactTextString(m) }
 func (*QueryAttestationsRequest) ProtoMessage()    {}
 func (*QueryAttestationsRequest) Descriptor() ([]byte, []int) {
-	return fileDescriptor_e1682ee3a80572c5, []int{2}
+	return fileDescriptor_e1682ee3a80572c5, []int{4}
 }
 func (m *QueryAttestationsRequest) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -159,6 +241,20 @@ func (m *QueryAttestationsRequest) GetTaskId() string {
 	return ""
 }
 
+func (m *QueryAttestationsRequest) GetLimit() uint32 {
+	if m != nil {
+		return m.Limit
+	}
+	return 0
+}
+
+func (m *QueryAttestationsRequest) GetStartAfter() string {
+	if m != nil {
+		return m.StartAfter
+	}
+	return ""
+}
+
 type QueryAttestationsResponse struct {
 	Attestations []*AttestationRecord `protobuf:"bytes,1,rep,name=attestations,proto3" json:"attestations,omitempty"`
 }
@@ -167,7 +263,7 @@ func (m *QueryAttestationsResponse) Reset()         { *m = QueryAttestationsResp
 func (m *QueryAttestationsResponse) String() string { return proto.CompactTextString(m) }
 func (*QueryAttestationsResponse) ProtoMessage()    {}
 func (*QueryAttestationsResponse) Descriptor() ([]byte, []int) {
-	return fileDescriptor_e1682ee3a80572c5, []int{3}
+	return fileDescriptor_e1682ee3a80572c5, []int{5}
 }
 func (m *QueryAttestationsResponse) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -211,7 +307,7 @@ func (m *QueryVerifierRequest) Reset()         { *m = QueryVerifierRequest{} }
 func (m *QueryVerifierRequest) String() string { return proto.CompactTextString(m) }
 func (*QueryVerifierRequest) ProtoMessage()    {}
 func (*QueryVerifierRequest) Descriptor() ([]byte, []int) {
-	return fileDescriptor_e1682ee3a80572c5, []int{4}
+	return fileDescriptor_e1682ee3a80572c5, []int{6}
 }
 func (m *QueryVerifierRequest) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -255,7 +351,7 @@ func (m *QueryVerifierResponse) Reset()         { *m = QueryVerifierResponse{} }
 func (m *QueryVerifierResponse) String() string { return proto.CompactTextString(m) }
 func (*QueryVerifierResponse) ProtoMessage()    {}
 func (*QueryVerifierResponse) Descriptor() ([]byte, []int) {
-	return fileDescriptor_e1682ee3a80572c5, []int{5}
+	return fileDescriptor_e1682ee3a80572c5, []int{7}
 }
 func (m *QueryVerifierResponse) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -292,14 +388,16 @@ func (m *QueryVerifierResponse) GetVerifier() *VerifierRecord {
 }
 
 type QueryPomvRequest struct {
-	TaskId string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	TaskId     string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	Limit      uint32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	StartAfter string `protobuf:"bytes,3,opt,name=start_after,json=startAfter,proto3" json:"start_after,omitempty"`
 }
 
 func (m *QueryPomvRequest) Reset()         { *m = QueryPomvRequest{} }
 func (m *QueryPomvRequest) String() string { return proto.CompactTextString(m) }
 func (*QueryPomvRequest) ProtoMessage()    {}
 func (*QueryPomvRequest) Descriptor() ([]byte, []int) {
-	return fileDescriptor_e1682ee3a80572c5, []int{6}
+	return fileDescriptor_e1682ee3a80572c5, []int{8}
 }
 func (m *QueryPomvRequest) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -335,6 +433,20 @@ func (m *QueryPomvRequest) GetTaskId() string {
 	return ""
 }
 
+func (m *QueryPomvRequest) GetLimit() uint32 {
+	if m != nil {
+		return m.Limit
+	}
+	return 0
+}
+
+func (m *QueryPomvRequest) GetStartAfter() string {
+	if m != nil {
+		return m.StartAfter
+	}
+	return ""
+}
+
 type QueryPomvResponse struct {
 	Records []*PomvRecord `protobuf:"bytes,1,rep,name=records,proto3" json:"records,omitempty"`
 }
@@ -343,7 +455,7 @@ func (m *QueryPomvResponse) Reset()         { *m = QueryPomvResponse{} }
 func (m *QueryPomvResponse) String() string { return proto.CompactTextString(m) }
 func (*QueryPomvResponse) ProtoMessage()    {}
 func (*QueryPomvResponse) Descriptor() ([]byte, []int) {
-	return fileDescriptor_e1682ee3a80572c5, []int{7}
+	return fileDescriptor_e1682ee3a80572c5, []int{9}
 }
 func (m *QueryPomvResponse) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -387,7 +499,7 @@ func (m *QueryDisputeRequest) Reset()         { *m = QueryDisputeRequest{} }
 func (m *QueryDisputeRequest) String() string { return proto.CompactTextString(m) }
 func (*QueryDisputeRequest) ProtoMessage()    {}
 func (*QueryDisputeRequest) Descriptor() ([]byte, []int) {
-	return fileDescriptor_e1682ee3a80572c5, []int{8}
+	return fileDescriptor_e1682ee3a80572c5, []int{10}
 }
 func (m *QueryDisputeRequest) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -431,7 +543,7 @@ func (m *QueryDisputeResponse) Reset()         { *m = QueryDisputeResponse{} }
 func (m *QueryDisputeResponse) String() string { return proto.CompactTextString(m) }
 func (*QueryDisputeResponse) ProtoMessage()    {}
 func (*QueryDisputeResponse) Descriptor() ([]byte, []int) {
-	return fileDescriptor_e1682ee3a80572c5, []int{9}
+	return fileDescriptor_e1682ee3a80572c5, []int{11}
 }
 func (m *QueryDisputeResponse) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -468,6 +580,8 @@ func (m *QueryDisputeResponse) GetDispute() *DisputeRecord {
 }
 
 func init() {
+	proto.RegisterType((*QueryParamsRequest)(nil), "pokd.verification.v1.QueryParamsRequest")
+	proto.RegisterType((*QueryParamsResponse)(nil), "pokd.verification.v1.QueryParamsResponse")
 	proto.RegisterType((*QueryTaskRequest)(nil), "pokd.verification.v1.QueryTaskRequest")
 	proto.RegisterType((*QueryTaskResponse)(nil), "pokd.verification.v1.QueryTaskResponse")
 	proto.RegisterType((*QueryAttestationsRequest)(nil), "pokd.verification.v1.QueryAttestationsRequest")
@@ -483,38 +597,43 @@ func init() {
 func init() { proto.RegisterFile("pokd/verification/v1/query.proto", fileDescriptor_e1682ee3a80572c5) }
 
 var fileDescriptor_e1682ee3a80572c5 = []byte{
-	// 486 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0x8c, 0x94, 0xc1, 0x6e, 0xd3, 0x40,
-	0x10, 0x86, 0x63, 0x25, 0x34, 0xed, 0xb4, 0x87, 0x76, 0x09, 0x22, 0x58, 0xc2, 0x8a, 0x0c, 0xc2,
-	0xa1, 0x95, 0x6c, 0x35, 0xed, 0x09, 0x09, 0x09, 0x10, 0x17, 0x8b, 0x03, 0x10, 0x01, 0x15, 0x5c,
-	0xc0, 0xb5, 0x17, 0x62, 0x45, 0xcd, 0xba, 0xde, 0xb5, 0x45, 0xdf, 0x82, 0xc7, 0xe2, 0xd8, 0x23,
-	0x47, 0x94, 0x3c, 0x01, 0x6f, 0x80, 0xbc, 0x1e, 0xbb, 0x76, 0xb4, 0xb5, 0x73, 0x89, 0x92, 0xcd,
-	0xff, 0xcd, 0x7c, 0xda, 0x19, 0x2d, 0x8c, 0x22, 0x36, 0x0f, 0x9c, 0x94, 0xc6, 0xe1, 0xf7, 0xd0,
-	0xf7, 0x44, 0xc8, 0x16, 0x4e, 0x7a, 0xec, 0x5c, 0x26, 0x34, 0xbe, 0xb2, 0xa3, 0x98, 0x09, 0x46,
-	0x06, 0x59, 0xc2, 0xae, 0x26, 0xec, 0xf4, 0x58, 0xb7, 0x94, 0x5c, 0x2d, 0x25, 0x71, 0xf3, 0x08,
-	0xf6, 0xdf, 0x67, 0xd5, 0x3e, 0x78, 0x7c, 0x3e, 0xa5, 0x97, 0x09, 0xe5, 0x82, 0xdc, 0x87, 0xbe,
-	0xf0, 0xf8, 0xfc, 0x6b, 0x18, 0x0c, 0xb5, 0x91, 0x36, 0xde, 0x99, 0x6e, 0x65, 0x3f, 0xdd, 0xc0,
-	0x74, 0xe1, 0xa0, 0x12, 0xe6, 0x11, 0x5b, 0x70, 0x4a, 0x4e, 0xa1, 0x97, 0xfd, 0x2d, 0xa3, 0xbb,
-	0x93, 0x91, 0xad, 0xf2, 0xb1, 0x73, 0xc2, 0x67, 0x71, 0x30, 0x95, 0x69, 0xf3, 0x04, 0x86, 0xb2,
-	0xd4, 0x4b, 0x21, 0x28, 0x17, 0x32, 0xc7, 0x5b, 0xfb, 0xcf, 0xe0, 0x81, 0x02, 0x42, 0x8f, 0x37,
-	0xb0, 0xe7, 0x55, 0xce, 0x87, 0xda, 0xa8, 0x3b, 0xde, 0x9d, 0x58, 0x6a, 0x9f, 0x4a, 0x05, 0xd4,
-	0xaa, 0xc1, 0xe6, 0x18, 0x06, 0xb2, 0xd3, 0x27, 0xc9, 0xd1, 0xb8, 0x50, 0xdb, 0x87, 0x6e, 0x50,
-	0x6a, 0x65, 0x5f, 0xcd, 0xcf, 0x70, 0x6f, 0x2d, 0x89, 0x3e, 0x2f, 0x60, 0x3b, 0xc5, 0x33, 0xbc,
-	0x9b, 0xc7, 0x6a, 0x97, 0x1b, 0x52, 0x8a, 0x94, 0x54, 0x39, 0x9b, 0x77, 0xec, 0x22, 0x6d, 0xbd,
-	0x9b, 0xb7, 0x70, 0x50, 0x09, 0xa3, 0xc3, 0x33, 0xe8, 0xc7, 0xb2, 0x6a, 0x71, 0x1d, 0xb7, 0x8c,
-	0x27, 0x87, 0x64, 0xfb, 0x02, 0x30, 0x4f, 0xe1, 0xae, 0x2c, 0xf8, 0x3a, 0xe4, 0x51, 0x22, 0x68,
-	0x21, 0xf0, 0x10, 0x20, 0xc8, 0x4f, 0x6e, 0x1c, 0x76, 0xf0, 0xc4, 0x0d, 0xcc, 0x8f, 0x30, 0xa8,
-	0x53, 0x68, 0xf2, 0x1c, 0xfa, 0x18, 0xc2, 0xcb, 0x78, 0xa4, 0x36, 0x29, 0xb9, 0x5c, 0x06, 0x99,
-	0xc9, 0xbf, 0x2e, 0xdc, 0x91, 0x75, 0xc9, 0x19, 0xf4, 0xb2, 0x65, 0x22, 0x4f, 0xd4, 0xfc, 0xfa,
-	0x32, 0xeb, 0x56, 0x6b, 0x0e, 0x0d, 0x19, 0xec, 0x55, 0xf7, 0x8a, 0xd8, 0x0d, 0xa0, 0x62, 0x6b,
-	0x75, 0x67, 0xe3, 0x3c, 0x36, 0xf4, 0x61, 0xbb, 0x18, 0x3d, 0x39, 0x6c, 0x80, 0xd7, 0x76, 0x50,
-	0x3f, 0xda, 0x28, 0x8b, 0x4d, 0xce, 0xa0, 0x97, 0x0d, 0xb7, 0xf1, 0xba, 0x2a, 0xfb, 0xa5, 0x5b,
-	0xad, 0x39, 0x2c, 0xfc, 0x0d, 0xfa, 0x38, 0x2b, 0xf2, 0xb4, 0x81, 0xa9, 0x6f, 0x8f, 0x7e, 0xb8,
-	0x49, 0x34, 0xef, 0xf0, 0xca, 0xfd, 0xbd, 0x34, 0xb4, 0xeb, 0xa5, 0xa1, 0xfd, 0x5d, 0x1a, 0xda,
-	0xaf, 0x95, 0xd1, 0xb9, 0x5e, 0x19, 0x9d, 0x3f, 0x2b, 0xa3, 0xf3, 0xc5, 0xf9, 0x11, 0x8a, 0x59,
-	0x72, 0x6e, 0xfb, 0xec, 0xc2, 0x91, 0x0f, 0x9d, 0xfc, 0xf0, 0x67, 0x5e, 0xb8, 0x70, 0x7e, 0xd6,
-	0x5f, 0x3d, 0x71, 0x15, 0x51, 0x7e, 0xbe, 0x25, 0x1f, 0xbb, 0x93, 0xff, 0x03, 0x00, 0xf0, 0x56,
-	0xd0, 0x2f, 0x4f, 0x05, 0x00, 0x00,
+	// 576 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xb4, 0x55, 0x5f, 0x6f, 0xd2, 0x50,
+	0x14, 0x5f, 0x85, 0xc1, 0x76, 0x98, 0xc9, 0x76, 0xc5, 0x88, 0x8d, 0x56, 0x72, 0x35, 0x82, 0x5b,
+	0xd2, 0x66, 0xb8, 0x27, 0x13, 0x13, 0x67, 0x7c, 0x21, 0x7b, 0x70, 0x12, 0xff, 0x44, 0x13, 0x33,
+	0x0b, 0xbd, 0x1b, 0x57, 0x84, 0x76, 0xbd, 0x17, 0xe2, 0xbe, 0x85, 0x1f, 0xcb, 0x47, 0x1e, 0x7d,
+	0x34, 0xf0, 0x45, 0x4c, 0x6f, 0x4f, 0xa1, 0x9d, 0xd7, 0xc2, 0x8b, 0x2f, 0x84, 0x9e, 0xfe, 0xfe,
+	0xdd, 0xd3, 0x73, 0x72, 0xa1, 0x1e, 0xf8, 0x03, 0xcf, 0x99, 0xb0, 0x90, 0x9f, 0xf3, 0x9e, 0x2b,
+	0xb9, 0x3f, 0x72, 0x26, 0x87, 0xce, 0xe5, 0x98, 0x85, 0x57, 0x76, 0x10, 0xfa, 0xd2, 0x27, 0xd5,
+	0x08, 0x61, 0xa7, 0x11, 0xf6, 0xe4, 0xd0, 0xa4, 0x5a, 0xde, 0x05, 0x1b, 0x31, 0xc1, 0x45, 0xcc,
+	0x34, 0x1b, 0x5a, 0x4c, 0x46, 0x49, 0x01, 0x69, 0x15, 0xc8, 0x9b, 0xc8, 0xf1, 0xd4, 0x0d, 0xdd,
+	0xa1, 0xe8, 0xb0, 0xcb, 0x31, 0x13, 0x92, 0x9e, 0xc0, 0xad, 0x4c, 0x55, 0x04, 0xfe, 0x48, 0x30,
+	0x72, 0x04, 0xa5, 0x40, 0x55, 0x6a, 0x46, 0xdd, 0x68, 0x56, 0x5a, 0xf7, 0x6c, 0x5d, 0x40, 0x1b,
+	0x59, 0x88, 0xa5, 0x07, 0xb0, 0xab, 0xc4, 0xde, 0xba, 0x62, 0x80, 0x06, 0xe4, 0x0e, 0x94, 0xa5,
+	0x2b, 0x06, 0x67, 0xdc, 0x53, 0x52, 0xdb, 0x9d, 0x52, 0xf4, 0xd8, 0xf6, 0x68, 0x1b, 0xf6, 0x52,
+	0xe0, 0x85, 0x6f, 0x31, 0x7a, 0x8d, 0xae, 0x75, 0xbd, 0x6b, 0xcc, 0xe8, 0xf9, 0xa1, 0xd7, 0x51,
+	0x68, 0xfa, 0x15, 0x6a, 0x4a, 0xea, 0x58, 0x4a, 0x26, 0xa4, 0xc2, 0x89, 0x55, 0xfe, 0xa4, 0x0a,
+	0x9b, 0xdf, 0xf8, 0x90, 0xcb, 0xda, 0x8d, 0xba, 0xd1, 0xbc, 0xd9, 0x89, 0x1f, 0xc8, 0x03, 0xa8,
+	0x08, 0xe9, 0x86, 0xf2, 0xcc, 0x3d, 0x97, 0x2c, 0xac, 0x15, 0x14, 0x05, 0x54, 0xe9, 0x38, 0xaa,
+	0xd0, 0x3e, 0xdc, 0xd5, 0x78, 0x61, 0xfc, 0x13, 0xd8, 0x71, 0x53, 0xf5, 0x9a, 0x51, 0x2f, 0x34,
+	0x2b, 0xad, 0x86, 0xfe, 0x18, 0x29, 0x05, 0x3c, 0x4d, 0x86, 0x4c, 0x9b, 0x50, 0x55, 0x4e, 0xef,
+	0x15, 0x8f, 0x85, 0xc9, 0x89, 0x76, 0xa1, 0xe0, 0x2d, 0x4e, 0x13, 0xfd, 0xa5, 0x1f, 0xe1, 0xf6,
+	0x35, 0x24, 0xe6, 0x79, 0x01, 0x5b, 0x13, 0xac, 0x61, 0x4b, 0x1f, 0xe9, 0xb3, 0x2c, 0x99, 0x2a,
+	0xc8, 0x82, 0x45, 0xbb, 0xf8, 0x49, 0x4f, 0xfd, 0xe1, 0xe4, 0x7f, 0xb5, 0xf4, 0x35, 0xec, 0xa5,
+	0x3c, 0x30, 0xfa, 0x33, 0x28, 0x87, 0x2a, 0x4c, 0xd2, 0xc5, 0x7f, 0x0c, 0x43, 0x4c, 0x52, 0xa9,
+	0x13, 0x02, 0x3d, 0xc2, 0xa1, 0x7e, 0xc5, 0x45, 0x30, 0x96, 0x2c, 0xc9, 0x7d, 0x1f, 0xc0, 0x8b,
+	0x2b, 0xcb, 0xe8, 0xdb, 0x58, 0x69, 0x7b, 0xf4, 0x1d, 0x54, 0xb3, 0x2c, 0x4c, 0xf2, 0x1c, 0xca,
+	0x08, 0xc2, 0x1e, 0x3e, 0xd4, 0x27, 0x59, 0xf0, 0xe2, 0x30, 0xc8, 0x69, 0x4d, 0x8b, 0xb0, 0xa9,
+	0x74, 0xc9, 0x67, 0x28, 0xc5, 0x0b, 0x43, 0x9a, 0x7a, 0x85, 0xbf, 0xf7, 0xd3, 0x7c, 0xb2, 0x06,
+	0x12, 0x73, 0x7e, 0x80, 0x62, 0xb4, 0x19, 0xe4, 0x71, 0x0e, 0x25, 0xb5, 0x99, 0x66, 0x63, 0x25,
+	0x0e, 0x85, 0x7d, 0xd8, 0x49, 0x4f, 0x3b, 0xb1, 0x73, 0x88, 0x9a, 0x15, 0x34, 0x9d, 0xb5, 0xf1,
+	0x68, 0xd8, 0x83, 0xad, 0x64, 0x20, 0xc9, 0x7e, 0x0e, 0xf9, 0xda, 0x66, 0x98, 0x07, 0x6b, 0x61,
+	0x97, 0xed, 0x8a, 0x66, 0x27, 0xb7, 0x5d, 0xa9, 0xa9, 0x37, 0x1b, 0x2b, 0x71, 0x28, 0xfc, 0x05,
+	0xca, 0x38, 0x0a, 0x24, 0xef, 0xeb, 0x65, 0x87, 0xd3, 0xdc, 0x5f, 0x07, 0x1a, 0x3b, 0xbc, 0x6c,
+	0xff, 0x9c, 0x59, 0xc6, 0x74, 0x66, 0x19, 0xbf, 0x67, 0x96, 0xf1, 0x63, 0x6e, 0x6d, 0x4c, 0xe7,
+	0xd6, 0xc6, 0xaf, 0xb9, 0xb5, 0xf1, 0xc9, 0xb9, 0xe0, 0xb2, 0x3f, 0xee, 0xda, 0x3d, 0x7f, 0xe8,
+	0xa8, 0x8b, 0x41, 0xfd, 0xf4, 0xfa, 0x2e, 0x1f, 0x39, 0xdf, 0xb3, 0xb7, 0x84, 0xbc, 0x0a, 0x98,
+	0xe8, 0x96, 0xd4, 0xe5, 0xf0, 0xf4, 0xcf, 0x00, 0x6e, 0xb0, 0xd5, 0x76, 0xa3, 0x06, 0x00, 0x00,
 }
 
 // Reference imports to suppress errors if they are not otherwise used.
@@ -529,6 +648,7 @@ const _ = grpc.SupportPackageIsVersion4
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://godoc.org/google.golang.org/grpc#ClientConn.NewStream.
 type QueryClient interface {
+	Params(ctx context.Context, in *QueryParamsRequest, opts ...grpc.CallOption) (*QueryParamsResponse, error)
 	Task(ctx context.Context, in *QueryTaskRequest, opts ...grpc.CallOption) (*QueryTaskResponse, error)
 	Attestations(ctx context.Context, in *QueryAttestationsRequest, opts ...grpc.CallOption) (*QueryAttestationsResponse, error)
 	Verifier(ctx context.Context, in *QueryVerifierRequest, opts ...grpc.CallOption) (*QueryVerifierResponse, error)
@@ -542,6 +662,15 @@ type queryClient struct {
 
 func NewQueryClient(cc grpc1.ClientConn) QueryClient {
 	return &queryClient{cc}
+}
+
+func (c *queryClient) Params(ctx context.Context, in *QueryParamsRequest, opts ...grpc.CallOption) (*QueryParamsResponse, error) {
+	out := new(QueryParamsResponse)
+	err := c.cc.Invoke(ctx, "/pokd.verification.v1.Query/Params", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *queryClient) Task(ctx context.Context, in *QueryTaskRequest, opts ...grpc.CallOption) (*QueryTaskResponse, error) {
@@ -591,6 +720,7 @@ func (c *queryClient) Dispute(ctx context.Context, in *QueryDisputeRequest, opts
 
 // QueryServer is the server API for Query service.
 type QueryServer interface {
+	Params(context.Context, *QueryParamsRequest) (*QueryParamsResponse, error)
 	Task(context.Context, *QueryTaskRequest) (*QueryTaskResponse, error)
 	Attestations(context.Context, *QueryAttestationsRequest) (*QueryAttestationsResponse, error)
 	Verifier(context.Context, *QueryVerifierRequest) (*QueryVerifierResponse, error)
@@ -602,6 +732,9 @@ type QueryServer interface {
 type UnimplementedQueryServer struct {
 }
 
+func (*UnimplementedQueryServer) Params(ctx context.Context, req *QueryParamsRequest) (*QueryParamsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Params not implemented")
+}
 func (*UnimplementedQueryServer) Task(ctx context.Context, req *QueryTaskRequest) (*QueryTaskResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Task not implemented")
 }
@@ -620,6 +753,24 @@ func (*UnimplementedQueryServer) Dispute(ctx context.Context, req *QueryDisputeR
 
 func RegisterQueryServer(s grpc1.Server, srv QueryServer) {
 	s.RegisterService(&_Query_serviceDesc, srv)
+}
+
+func _Query_Params_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryParamsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).Params(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/pokd.verification.v1.Query/Params",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).Params(ctx, req.(*QueryParamsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _Query_Task_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -718,6 +869,10 @@ var _Query_serviceDesc = grpc.ServiceDesc{
 	HandlerType: (*QueryServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
+			MethodName: "Params",
+			Handler:    _Query_Params_Handler,
+		},
+		{
 			MethodName: "Task",
 			Handler:    _Query_Task_Handler,
 		},
@@ -740,6 +895,64 @@ var _Query_serviceDesc = grpc.ServiceDesc{
 	},
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "pokd/verification/v1/query.proto",
+}
+
+func (m *QueryParamsRequest) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *QueryParamsRequest) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *QueryParamsRequest) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	return len(dAtA) - i, nil
+}
+
+func (m *QueryParamsResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *QueryParamsResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *QueryParamsResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Params != nil {
+		{
+			size, err := m.Params.MarshalToSizedBuffer(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = encodeVarintQuery(dAtA, i, uint64(size))
+		}
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
 }
 
 func (m *QueryTaskRequest) Marshal() (dAtA []byte, err error) {
@@ -827,6 +1040,18 @@ func (m *QueryAttestationsRequest) MarshalToSizedBuffer(dAtA []byte) (int, error
 	_ = i
 	var l int
 	_ = l
+	if len(m.StartAfter) > 0 {
+		i -= len(m.StartAfter)
+		copy(dAtA[i:], m.StartAfter)
+		i = encodeVarintQuery(dAtA, i, uint64(len(m.StartAfter)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.Limit != 0 {
+		i = encodeVarintQuery(dAtA, i, uint64(m.Limit))
+		i--
+		dAtA[i] = 0x10
+	}
 	if len(m.TaskId) > 0 {
 		i -= len(m.TaskId)
 		copy(dAtA[i:], m.TaskId)
@@ -959,6 +1184,18 @@ func (m *QueryPomvRequest) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.StartAfter) > 0 {
+		i -= len(m.StartAfter)
+		copy(dAtA[i:], m.StartAfter)
+		i = encodeVarintQuery(dAtA, i, uint64(len(m.StartAfter)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.Limit != 0 {
+		i = encodeVarintQuery(dAtA, i, uint64(m.Limit))
+		i--
+		dAtA[i] = 0x10
+	}
 	if len(m.TaskId) > 0 {
 		i -= len(m.TaskId)
 		copy(dAtA[i:], m.TaskId)
@@ -1082,6 +1319,28 @@ func encodeVarintQuery(dAtA []byte, offset int, v uint64) int {
 	dAtA[offset] = uint8(v)
 	return base
 }
+func (m *QueryParamsRequest) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	return n
+}
+
+func (m *QueryParamsResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Params != nil {
+		l = m.Params.Size()
+		n += 1 + l + sovQuery(uint64(l))
+	}
+	return n
+}
+
 func (m *QueryTaskRequest) Size() (n int) {
 	if m == nil {
 		return 0
@@ -1115,6 +1374,13 @@ func (m *QueryAttestationsRequest) Size() (n int) {
 	var l int
 	_ = l
 	l = len(m.TaskId)
+	if l > 0 {
+		n += 1 + l + sovQuery(uint64(l))
+	}
+	if m.Limit != 0 {
+		n += 1 + sovQuery(uint64(m.Limit))
+	}
+	l = len(m.StartAfter)
 	if l > 0 {
 		n += 1 + l + sovQuery(uint64(l))
 	}
@@ -1172,6 +1438,13 @@ func (m *QueryPomvRequest) Size() (n int) {
 	if l > 0 {
 		n += 1 + l + sovQuery(uint64(l))
 	}
+	if m.Limit != 0 {
+		n += 1 + sovQuery(uint64(m.Limit))
+	}
+	l = len(m.StartAfter)
+	if l > 0 {
+		n += 1 + l + sovQuery(uint64(l))
+	}
 	return n
 }
 
@@ -1221,6 +1494,142 @@ func sovQuery(x uint64) (n int) {
 }
 func sozQuery(x uint64) (n int) {
 	return sovQuery(uint64((x << 1) ^ uint64((int64(x) >> 63))))
+}
+func (m *QueryParamsRequest) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowQuery
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: QueryParamsRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: QueryParamsRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipQuery(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthQuery
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *QueryParamsResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowQuery
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: QueryParamsResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: QueryParamsResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Params", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowQuery
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthQuery
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthQuery
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			if m.Params == nil {
+				m.Params = &Params{}
+			}
+			if err := m.Params.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipQuery(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthQuery
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
 }
 func (m *QueryTaskRequest) Unmarshal(dAtA []byte) error {
 	l := len(dAtA)
@@ -1450,6 +1859,57 @@ func (m *QueryAttestationsRequest) Unmarshal(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			m.TaskId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Limit", wireType)
+			}
+			m.Limit = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowQuery
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Limit |= uint32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field StartAfter", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowQuery
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthQuery
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthQuery
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.StartAfter = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -1784,6 +2244,57 @@ func (m *QueryPomvRequest) Unmarshal(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			m.TaskId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Limit", wireType)
+			}
+			m.Limit = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowQuery
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Limit |= uint32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field StartAfter", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowQuery
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthQuery
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthQuery
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.StartAfter = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex

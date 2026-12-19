@@ -8,8 +8,14 @@ option go_package = "github.com/pokd/pokd/chain/x/sponsorship/types";
 
 // Query serves sponsorship state.
 service Query {
+  rpc Params(QueryParamsRequest) returns (QueryParamsResponse);
   rpc Sponsor(QuerySponsorRequest) returns (QuerySponsorResponse);
   rpc Usage(QueryUsageRequest) returns (QueryUsageResponse);
+}
+
+message QueryParamsRequest {}
+message QueryParamsResponse {
+  Params params = 1;
 }
 
 message QuerySponsorRequest {

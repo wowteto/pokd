@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"sync"
 
@@ -147,7 +148,7 @@ type FileStore struct {
 
 func NewFileStore(path string) (*FileStore, error) {
 	fs := &FileStore{MemStore: NewMemStore(), path: path}
-	if bz, err := os.ReadFile(path); err == nil {
+	if bz, err := os.ReadFile(path); err == nil { // #nosec G304 -- path is the operator-configured FileStore snapshot path
 		var snap fileSnapshot
 		if err := json.Unmarshal(bz, &snap); err != nil {
 			return nil, fmt.Errorf("load file store: %w", err)
@@ -171,50 +172,65 @@ func (s *FileStore) flushLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, bz, 0o600); err != nil {
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.path)
-}
-
-func (s *FileStore) persist() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.flushLocked()
+	tmp, err := os.CreateTemp(dir, ".reality-store-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(bz); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	_ = tmp.Chmod(0o600)
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return os.Rename(tmpName, s.path)
 }
 
 func (s *FileStore) Put(kind, id string, v any) error {
-	if err := s.MemStore.Put(kind, id, v); err != nil {
+	raw, err := json.Marshal(v)
+	if err != nil {
 		return err
 	}
-	return s.persist()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data[kind] == nil {
+		s.data[kind] = map[string]json.RawMessage{}
+	}
+	s.data[kind][id] = json.RawMessage(raw)
+	return s.flushLocked()
 }
 
 func (s *FileStore) Delete(kind, id string) error {
-	if err := s.MemStore.Delete(kind, id); err != nil {
-		return err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data[kind] != nil {
+		delete(s.data[kind], id)
 	}
-	return s.persist()
+	return s.flushLocked()
 }
 
 func (s *FileStore) IdempotencyPut(rec *domain.IdemRecord) error {
-	if err := s.MemStore.IdempotencyPut(rec); err != nil {
-		return err
-	}
-	return s.persist()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.idem[rec.Key] = rec
+	return s.flushLocked()
 }
 
 func (s *FileStore) AuditAdd(ev *domain.AuditEvent) error {
-	if err := s.MemStore.AuditAdd(ev); err != nil {
-		return err
-	}
-	return s.persist()
+	return s.Put(domain.KindAudit, ev.ID, ev)
 }
 
 func (s *FileStore) SetCheckpoint(cp *domain.Checkpoint) error {
-	if err := s.MemStore.SetCheckpoint(cp); err != nil {
-		return err
-	}
-	return s.persist()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cp = cp
+	return s.flushLocked()
 }

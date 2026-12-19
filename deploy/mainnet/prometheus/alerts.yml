@@ -1,0 +1,38 @@
+groups:
+  - name: pokd-mainnet
+    rules:
+      - alert: PokdChainHalted
+        expr: increase(cometbft_consensus_height[1m]) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "POKD L1 consensus height stalled"
+          description: "No new blocks produced for > 1 minute on {{ $labels.instance }}."
+
+      - alert: PokdMissingValidators
+        expr: cometbft_consensus_missing_validators > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "POKD validator missing precommits"
+          description: "{{ $value }} validator(s) missing precommits on {{ $labels.instance }}."
+
+      - alert: PokdMempoolBacklog
+        expr: cometbft_mempool_size > 2000
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "POKD mempool backlog elevated"
+          description: "Mempool size reached {{ $value }} txs."
+
+      - alert: PokdHomeNodeCatchingUp
+        expr: pokd_home_node_catching_up == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "POKD home node out of sync"
+          description: "Home node {{ $labels.instance }} has been catching_up for > 5 minutes."

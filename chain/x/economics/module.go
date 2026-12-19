@@ -125,11 +125,14 @@ func (AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "RevokeBadge", Use: "revoke-badge"},
 				{RpcMethod: "UpdateReputation", Use: "update-reputation"},
 				{RpcMethod: "EvaluateEligibility", Use: "evaluate-eligibility"},
+				{RpcMethod: "UpdateParams", Use: "update-params"},
+				{RpcMethod: "RotateAuthority", Use: "rotate-authority"},
 			},
 		},
 		Query: &autocliv1.ServiceCommandDescriptor{
 			Service: "pokd.economics.v1.Query",
 			RpcCommandOptions: []*autocliv1.RpcCommandOptions{
+				{RpcMethod: "Params", Use: "params"},
 				{RpcMethod: "Budget", Use: "budget [budget-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "budget_id"}}},
 				{RpcMethod: "Task", Use: "task [task-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "task_id"}}},
 				{RpcMethod: "Reward", Use: "reward [reward-id]", PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "reward_id"}}},

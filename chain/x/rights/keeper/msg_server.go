@@ -330,7 +330,13 @@ func (m msgServer) RevokeRight(ctx context.Context, msg *types.MsgRevokeRight) (
 				authorized = true
 			}
 		case "court":
-			// Requires an external attestation adapter (later milestone).
+			authority, err := m.GetAuthority(ctxSDK)
+			if err != nil {
+				return nil, err
+			}
+			if msg.Signer == authority {
+				authorized = true
+			}
 		}
 	}
 	if !authorized {
@@ -457,9 +463,6 @@ func (m msgServer) TransferRight(ctx context.Context, msg *types.MsgTransferRigh
 	if state != perlifecycle.Issued && state != perlifecycle.Active {
 		return nil, errorsmod.Wrapf(types.ErrInvalidState, "transfer from %s", record.State)
 	}
-	if def.Classification == pertypes.ClassificationMarket {
-		return nil, errorsmod.Wrap(types.ErrUnsupported, "PER-M marketplace transfers are disabled pending legal activation")
-	}
 	if def.Transferability == pertypes.NonTransferable {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "right is non-transferable")
 	}
@@ -481,7 +484,26 @@ func (m msgServer) TransferRight(ctx context.Context, msg *types.MsgTransferRigh
 			return nil, err
 		}
 		if !issuerOK {
-			return nil, errorsmod.Wrap(types.ErrUnauthorized, "issuer-approved transfer requires issuer controller")
+			if record.PendingTransferTo != "" {
+				return nil, errorsmod.Wrap(types.ErrInvalidState, "transfer approval already pending")
+			}
+			exists, err := m.identity.HasDid(ctxSDK, msg.NewHolderDid)
+			if err != nil {
+				return nil, err
+			}
+			if !exists {
+				return nil, errorsmod.Wrapf(types.ErrNotFound, "new holder %s is not registered", msg.NewHolderDid)
+			}
+			record.PendingTransferTo = msg.NewHolderDid
+			record.PendingTransferMode = string(pertypes.IssuerApproved)
+			if err := m.touch(ctxSDK, record); err != nil {
+				return nil, err
+			}
+			emit(ctxSDK, "right_transfer_requested",
+				sdk.NewAttribute("rights_id", record.RightsId),
+				sdk.NewAttribute("new_holder", msg.NewHolderDid),
+			)
+			return &types.MsgTransferRightResponse{}, nil
 		}
 	}
 	exists, err := m.identity.HasDid(ctxSDK, msg.NewHolderDid)
@@ -491,6 +513,8 @@ func (m msgServer) TransferRight(ctx context.Context, msg *types.MsgTransferRigh
 	if !exists {
 		return nil, errorsmod.Wrapf(types.ErrNotFound, "new holder %s is not registered", msg.NewHolderDid)
 	}
+	record.PendingTransferTo = ""
+	record.PendingTransferMode = ""
 	record.HolderKind = string(pertypes.HolderDID)
 	record.HolderRef = msg.NewHolderDid
 	// Audit R3-11: transfer revokes all outstanding delegations — the former
@@ -515,6 +539,71 @@ func (m msgServer) TransferRight(ctx context.Context, msg *types.MsgTransferRigh
 		sdk.NewAttribute("new_holder", msg.NewHolderDid),
 	)
 	return &types.MsgTransferRightResponse{}, nil
+}
+
+func (m msgServer) ApproveTransfer(ctx context.Context, msg *types.MsgApproveTransfer) (*types.MsgApproveTransferResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	record, found, err := m.GetRight(ctxSDK, msg.RightsId)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errorsmod.Wrapf(types.ErrNotFound, "%s", msg.RightsId)
+	}
+	if perlifecycle.State(record.State).Terminal() {
+		return nil, errorsmod.Wrap(types.ErrInvalidState, "right is in terminal state")
+	}
+	if record.PendingTransferTo == "" {
+		return nil, errorsmod.Wrap(types.ErrInvalidState, "no pending transfer")
+	}
+	ok, err := m.identity.IsController(ctxSDK, record.Issuer, msg.Signer)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "signer does not control right issuer")
+	}
+	if !msg.Approve {
+		record.PendingTransferTo = ""
+		record.PendingTransferMode = ""
+		if err := m.touch(ctxSDK, record); err != nil {
+			return nil, err
+		}
+		emit(ctxSDK, "right_transfer_rejected", sdk.NewAttribute("rights_id", record.RightsId))
+		return &types.MsgApproveTransferResponse{}, nil
+	}
+	newHolder := record.PendingTransferTo
+	exists, err := m.identity.HasDid(ctxSDK, newHolder)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, errorsmod.Wrapf(types.ErrNotFound, "new holder %s is not registered", newHolder)
+	}
+	delegations, err := m.GetDelegationsForRight(ctxSDK, record.RightsId)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range delegations {
+		if d.Status == types.DelegationActive {
+			d.Status = types.DelegationRevoked
+			if err := m.setDelegation(ctxSDK, d); err != nil {
+				return nil, err
+			}
+		}
+	}
+	record.PendingTransferTo = ""
+	record.PendingTransferMode = ""
+	record.HolderKind = string(pertypes.HolderDID)
+	record.HolderRef = newHolder
+	if err := m.applyState(ctxSDK, record, perlifecycle.State(record.State)); err != nil {
+		return nil, err
+	}
+	emit(ctxSDK, "right_transferred",
+		sdk.NewAttribute("rights_id", record.RightsId),
+		sdk.NewAttribute("new_holder", newHolder),
+	)
+	return &types.MsgApproveTransferResponse{}, nil
 }
 
 func (m msgServer) DelegateRight(ctx context.Context, msg *types.MsgDelegateRight) (*types.MsgDelegateRightResponse, error) {
@@ -665,6 +754,11 @@ func (m msgServer) SettleRight(ctx context.Context, msg *types.MsgSettleRight) (
 	if msg.Signer != authority {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only the rights authority may settle")
 	}
+	if paused, err := m.settlement.IsPaused(ctxSDK); err != nil {
+		return nil, err
+	} else if paused {
+		return nil, errorsmod.Wrap(types.ErrInvalidState, "settlement module is paused by authority")
+	}
 	record, def, err := m.loadAction(ctxSDK, msg.Definition, msg.ActionSeq)
 	if err != nil {
 		return nil, err
@@ -705,8 +799,14 @@ func (m msgServer) SettleRight(ctx context.Context, msg *types.MsgSettleRight) (
 			return nil, errorsmod.Wrap(types.ErrInvalidState, "settlement provider does not match definition provider_class")
 		}
 	}
-	if record.HolderKind == string(pertypes.HolderDID) && settlement.PayeeRef != record.HolderRef {
-		return nil, errorsmod.Wrap(types.ErrInvalidState, "settlement payee does not match current holder")
+	if record.HolderKind == string(pertypes.HolderDID) {
+		ok, err := m.identity.MatchesPartyRef(ctxSDK, record.HolderRef, settlement.PayeeRef)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, errorsmod.Wrap(types.ErrInvalidState, "settlement payee does not match current holder")
+		}
 	}
 	// Global single-consumption (audit R3-04).
 	if err := m.settlement.ConsumeSettlement(ctxSDK, msg.SettlementId, "rights:"+record.RightsId); err != nil {
@@ -720,6 +820,53 @@ func (m msgServer) SettleRight(ctx context.Context, msg *types.MsgSettleRight) (
 		sdk.NewAttribute("settlement_id", msg.SettlementId),
 	)
 	return &types.MsgSettleRightResponse{}, nil
+}
+
+func (m msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams) (*types.MsgUpdateParamsResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	authority, err := m.GetAuthority(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Signer != authority {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only rights authority may update params")
+	}
+	if msg.Params == nil || msg.Params.Authority != authority {
+		return nil, errorsmod.Wrap(types.ErrInvalidDefinition, "params.authority must equal current authority; use RotateAuthority")
+	}
+	if err := msg.Params.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalidDefinition, err.Error())
+	}
+	if err := m.setParams(ctxSDK, msg.Params); err != nil {
+		return nil, err
+	}
+	return &types.MsgUpdateParamsResponse{}, nil
+}
+
+func (m msgServer) RotateAuthority(ctx context.Context, msg *types.MsgRotateAuthority) (*types.MsgRotateAuthorityResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	authority, err := m.GetAuthority(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Signer != authority {
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only rights authority may rotate authority")
+	}
+	if msg.NewAuthority == "" || msg.NewAuthority != msg.ConfirmNewAuthority || msg.NewAuthority == msg.Signer {
+		return nil, errorsmod.Wrap(types.ErrInvalidDefinition, "invalid new_authority confirmation")
+	}
+	next := &types.Params{Authority: msg.NewAuthority}
+	if err := next.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalidDefinition, err.Error())
+	}
+	if err := m.setParams(ctxSDK, next); err != nil {
+		return nil, err
+	}
+	emit(ctxSDK, "rights_authority_rotated",
+		sdk.NewAttribute("old_authority", msg.Signer),
+		sdk.NewAttribute("new_authority", msg.NewAuthority),
+	)
+	return &types.MsgRotateAuthorityResponse{}, nil
 }
 
 func (m msgServer) requireIssuerOrAuthority(ctx sdk.Context, issuerDID, signer string) error {

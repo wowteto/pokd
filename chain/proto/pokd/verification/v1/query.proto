@@ -2,17 +2,24 @@ syntax = "proto3";
 
 package pokd.verification.v1;
 
+import "pokd/verification/v1/genesis.proto";
 import "pokd/verification/v1/verification.proto";
 
 option go_package = "github.com/pokd/pokd/chain/x/verification/types";
 
 // Query serves verification network state.
 service Query {
+  rpc Params(QueryParamsRequest) returns (QueryParamsResponse);
   rpc Task(QueryTaskRequest) returns (QueryTaskResponse);
   rpc Attestations(QueryAttestationsRequest) returns (QueryAttestationsResponse);
   rpc Verifier(QueryVerifierRequest) returns (QueryVerifierResponse);
   rpc Pomv(QueryPomvRequest) returns (QueryPomvResponse);
   rpc Dispute(QueryDisputeRequest) returns (QueryDisputeResponse);
+}
+
+message QueryParamsRequest {}
+message QueryParamsResponse {
+  Params params = 1;
 }
 
 message QueryTaskRequest {
@@ -24,6 +31,8 @@ message QueryTaskResponse {
 
 message QueryAttestationsRequest {
   string task_id = 1;
+  uint32 limit = 2;
+  string start_after = 3;
 }
 message QueryAttestationsResponse {
   repeated AttestationRecord attestations = 1;
@@ -38,6 +47,8 @@ message QueryVerifierResponse {
 
 message QueryPomvRequest {
   string task_id = 1;
+  uint32 limit = 2;
+  string start_after = 3;
 }
 message QueryPomvResponse {
   repeated PomvRecord records = 1;

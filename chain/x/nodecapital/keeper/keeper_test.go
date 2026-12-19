@@ -32,10 +32,23 @@ var (
 	hash32        = bytes.Repeat([]byte{0xAB}, 32)
 )
 
-type mockIdentity struct{ controllers map[string]map[string]bool }
+type mockIdentity struct {
+	controllers map[string]map[string]bool
+	payAddrs    map[string]string
+}
 
 func (m *mockIdentity) IsController(_ sdk.Context, did, addr string) (bool, error) {
 	return m.controllers[did][addr], nil
+}
+
+func (m *mockIdentity) MatchesPartyRef(_ sdk.Context, did, ref string) (bool, error) {
+	if did != "" && ref == did {
+		return true, nil
+	}
+	if m.payAddrs != nil && m.payAddrs[ref] == did {
+		return true, nil
+	}
+	return false, nil
 }
 
 type mockEconomics struct {
@@ -81,6 +94,11 @@ func (m *mockEconomics) SpendBudget(_ sdk.Context, budgetID string, amount int64
 
 type mockSettlement struct {
 	records map[string]*settlementtypes.SettlementRecord
+	paused  bool
+}
+
+func (m *mockSettlement) IsPaused(_ sdk.Context) (bool, error) {
+	return m.paused, nil
 }
 
 func (m *mockSettlement) GetSettlement(_ sdk.Context, id string) (*settlementtypes.SettlementRecord, bool, error) {
@@ -125,9 +143,9 @@ func setup(t *testing.T) (keeper.Keeper, sdk.Context, *mockEconomics, *mockSettl
 		},
 	}
 	settle := &mockSettlement{records: map[string]*settlementtypes.SettlementRecord{
-		"settle-1":    {SettlementId: "settle-1", Amount: 10000, Currency: "USD", Status: settlementtypes.SettlementSettled, PayerRef: "did:pokd:customer1"},
-		"settle-pend": {SettlementId: "settle-pend", Amount: 10000, Currency: "USD", Status: settlementtypes.SettlementPending, PayerRef: "did:pokd:customer1"},
-		"settle-loss": {SettlementId: "settle-loss", Amount: 1000, Currency: "USD", Status: settlementtypes.SettlementSettled, PayerRef: "did:pokd:customer1"},
+		"settle-1":    {SettlementId: "settle-1", Amount: 10000, Currency: "USD", Status: settlementtypes.SettlementSettled, PayerRef: "did:pokd:customer1", PayeeRef: "did:pokd:operator1"},
+		"settle-pend": {SettlementId: "settle-pend", Amount: 10000, Currency: "USD", Status: settlementtypes.SettlementPending, PayerRef: "did:pokd:customer1", PayeeRef: "did:pokd:operator1"},
+		"settle-loss": {SettlementId: "settle-loss", Amount: 1000, Currency: "USD", Status: settlementtypes.SettlementSettled, PayerRef: "did:pokd:customer1", PayeeRef: "did:pokd:operator1"},
 	}}
 	k := keeper.NewKeeper(ss, encCfg.Codec, id, econ, settle)
 	require.NoError(t, k.InitGenesis(ctx, &types.GenesisState{Params: &types.Params{Authority: authorityAddr}}))
@@ -214,19 +232,19 @@ func TestProjectDisclosureAndLegalGate(t *testing.T) {
 	})
 	require.Error(t, err)
 
-	// Type C without legal review is gated.
+	// Malformed non-empty legal review hash (must be empty or 32 bytes) is rejected.
 	_, err = srv.PublishProject(wrap(ctx), &types.MsgPublishProject{
-		Signer: operatorAddr, ProjectId: "proj-c", OperatorDid: "did:pokd:operator1", NodeId: "node1",
+		Signer: operatorAddr, ProjectId: "proj-bad-legal", OperatorDid: "did:pokd:operator1", NodeId: "node1",
 		NodeType:  types.NodeHome,
 		TitleHash: hash32, EquipmentHash: hash32, BudgetAmount: 1000, Currency: "USD",
 		UseOfFundsHash: hash32, OperationsPlanHash: hash32, ServiceCapacityHash: hash32,
 		CustomerProofHash: hash32, OperatingCostHash: hash32, RiskDisclosureHash: hash32, ExitTermsHash: hash32,
-		SupportTypes: []string{"C"},
+		SupportTypes: []string{"C"}, LegalReviewHash: []byte{1, 2},
 	})
 	require.Error(t, err)
 
-	// Type A/B publish fine; C with legal review publishes.
-	publishProject(t, srv, ctx, []string{"A", "B"}, nil)
+	// Type C without optional LegalReviewHash now publishes cleanly, and C with LegalReviewHash also publishes.
+	publishProject(t, srv, ctx, []string{"A", "B", "C", "D"}, nil)
 	_, err = srv.PublishProject(wrap(ctx), &types.MsgPublishProject{
 		Signer: operatorAddr, ProjectId: "proj2", OperatorDid: "did:pokd:operator1", NodeId: "node1",
 		NodeType:  types.NodeHome,
@@ -275,17 +293,10 @@ func TestOrderFlowAndRevenue(t *testing.T) {
 	publishProject(t, srv, ctx, []string{"A", "B"}, nil)
 	acceptedOrder(t, srv, ctx)
 
-	// Gross 10000, cost 6000, reserve 1000 -> distributable 3000; 70/20 split.
+	// Gross 10000, cost 6000, reserve 1000 -> distributable 3000; 70/20 split works for published project.
 	_, err := srv.RecordRevenue(wrap(ctx), &types.MsgRecordRevenue{
 		Signer: customerAddr, RevenueId: "rev1", OrderId: "order1",
 		GrossAmount: 10000, OperatingCost: 6000, Reserve: 1000, OperatorBps: 7000, BackerBps: 2000,
-	})
-	// Backer bps without a legally reviewed project is gated; use operator-only first.
-	require.Error(t, err)
-
-	_, err = srv.RecordRevenue(wrap(ctx), &types.MsgRecordRevenue{
-		Signer: customerAddr, RevenueId: "rev1", OrderId: "order1",
-		GrossAmount: 10000, OperatingCost: 6000, Reserve: 1000, OperatorBps: 7000,
 	})
 	require.NoError(t, err)
 
@@ -294,7 +305,7 @@ func TestOrderFlowAndRevenue(t *testing.T) {
 	require.True(t, found)
 	require.Equal(t, int64(3000), rev.DistributableProfit)
 	require.Equal(t, int64(2100), rev.OperatorShare)
-	require.Equal(t, int64(0), rev.BackerShare)
+	require.Equal(t, int64(600), rev.BackerShare)
 
 	// Pending settlement is not enough (fresh setup; re-linking is forbidden).
 	k2, ctx2, _, _ := setup(t)

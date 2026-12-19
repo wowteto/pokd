@@ -27,6 +27,10 @@ message RightsRecord {
   string exercise_id = 16;
   // suspended_from is the state to return to on resume (when suspended).
   string suspended_from = 17;
+  // pending_transfer_to and pending_transfer_mode track two-step
+  // IssuerApproved transfers waiting on distinct-party issuer approval.
+  string pending_transfer_to = 18;
+  string pending_transfer_mode = 19;
 }
 
 // DelegationRecord is a holder-to-delegate exercise authorization.

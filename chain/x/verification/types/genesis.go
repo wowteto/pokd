@@ -61,5 +61,25 @@ func (gs *GenesisState) Validate() error {
 		}
 		seenDispute[d.DisputeId] = true
 	}
+	seenNonce := map[string]bool{}
+	for i, vn := range gs.VerifierNonces {
+		if vn == nil || len(vn.VerifierPubkey) != 32 {
+			return fmt.Errorf("verification: verifier_nonces[%d]: invalid pubkey", i)
+		}
+		if seenNonce[string(vn.VerifierPubkey)] {
+			return fmt.Errorf("verification: verifier_nonces[%d]: duplicate pubkey", i)
+		}
+		seenNonce[string(vn.VerifierPubkey)] = true
+	}
+	seenHeight := map[int64]bool{}
+	for i, bh := range gs.RecentBlockHashes {
+		if bh == nil || bh.Height < 0 || len(bh.BlockHash) != 32 {
+			return fmt.Errorf("verification: recent_block_hashes[%d]: invalid record", i)
+		}
+		if seenHeight[bh.Height] {
+			return fmt.Errorf("verification: recent_block_hashes[%d]: duplicate height", i)
+		}
+		seenHeight[bh.Height] = true
+	}
 	return nil
 }

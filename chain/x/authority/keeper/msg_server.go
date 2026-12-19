@@ -54,3 +54,17 @@ func (m msgServer) RecordEquivocationEvidence(ctx context.Context, msg *types.Ms
 	}
 	return &types.MsgRecordEquivocationEvidenceResponse{EvidenceId: evidenceID}, nil
 }
+
+func (m msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams) (*types.MsgUpdateParamsResponse, error) {
+	if err := m.Keeper.UpdateParams(sdk.UnwrapSDKContext(ctx), msg); err != nil {
+		return nil, err
+	}
+	return &types.MsgUpdateParamsResponse{}, nil
+}
+
+func (m msgServer) RotateAuthority(ctx context.Context, msg *types.MsgRotateAuthority) (*types.MsgRotateAuthorityResponse, error) {
+	if err := m.Keeper.RotateAuthority(sdk.UnwrapSDKContext(ctx), msg); err != nil {
+		return nil, err
+	}
+	return &types.MsgRotateAuthorityResponse{}, nil
+}

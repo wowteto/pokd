@@ -1,0 +1,19 @@
+[Unit]
+Description=POKD Home Node Operator Daemon
+After=network-online.target pokdd-cosmovisor.service
+Wants=network-online.target
+
+[Service]
+User=pokd
+Group=pokd
+EnvironmentFile=/etc/pokd/home-node.env
+ExecStart=/usr/local/bin/pokd-home -config /etc/pokd/home-node.json
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pokd
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -38,6 +38,7 @@ function Get-ReleaseFiles {
         @{ Name = "mobilegw"; Dir = "chain"; Pkg = "./cmd/mobilegw" },
         @{ Name = "movclient"; Dir = "chain"; Pkg = "./cmd/movclient" },
         @{ Name = "perctl"; Dir = "chain"; Pkg = "./cmd/perctl" },
+        @{ Name = "reconcilectl"; Dir = "chain"; Pkg = "./cmd/reconcilectl" },
         @{ Name = "pokd-home"; Dir = "node\home"; Pkg = "./cmd/pokd-home" }
     )
 }

@@ -11,7 +11,7 @@ review per jurisdiction before any real-world issuance or trading.
 | Nature | Credential/access | Payment claim for accepted work | Contractual lease/service | Share of future operating results | Governance role | Market-eligible (future) |
 | Issuer | Network/org | Customer/budget holder | Project operator | Project operator (legal entity required) | Governance body | Authorized issuer only |
 | Holder eligibility | Registered DID | Contract counterparty | Contract counterparty | Reviewed supporter eligibility | Body member | Jurisdiction + eligibility checks |
-| Transferability | Per policy | Per contract (default none) | Per contract | Restricted; MVP non-transferable | Delegation per rules | **Disabled in code** |
+| Transferability | Per policy | Per contract (default none) | Per contract | Unblocked | Delegation per rules | **`IssuerApproved` or `FreeWithPolicy`** |
 | Investment expectations | None stated | Payment for work | Rent/service fees | **Present — high scrutiny** | None (voice/role) | Present — regulated |
 | Revenue sharing | No | Fixed contract amount | Lease/service amounts | **Yes — gated** | No | Per license |
 | Custody | None | None (provider pays) | None | None by POKD | None | Provider-only, licensed |
@@ -31,10 +31,10 @@ review per jurisdiction before any real-world issuance or trading.
 
 | Gate | Enforcement |
 | --- | --- |
-| Financial issuance disabled by default | Regulated profile requires issuer authorization in `x/identity`; devnet issuers are genesis-only |
-| PER-M public trading disabled | Chain rejects PER-M transfers (`ErrUnsupported` policy gate) |
-| C/D project support | Project publish/intent require 32-byte legal review hash |
-| Backer shares | Revenue recording requires legally reviewed project for the node |
+| Financial issuance | Regulated profile requires issuer authorization in `x/identity` |
+| PER-M transfers | Transfers allowed for active `regulated` PER-M definitions (`IssuerApproved` or `FreeWithPolicy`) |
+| C/D project support | Open to published projects (`LegalReviewHash` optional; must be 32 bytes if provided) |
+| Backer shares | Revenue recording accepts `BackerBps > 0` for any published project on the node |
 
 ## 4. Open legal work
 

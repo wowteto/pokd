@@ -1,0 +1,20 @@
+[Unit]
+Description=POKD Chain Event Webhook Dispatcher
+After=network-online.target pokdd-cosmovisor.service
+Wants=network-online.target
+
+[Service]
+User=pokd
+Group=pokd
+ExecStart=/usr/local/bin/evtwebhook \
+  -node=tcp://127.0.0.1:26657 \
+  -chain-id=pokd-mainnet-1 \
+  -config=/etc/pokd/evtwebhook-subscriptions.json
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

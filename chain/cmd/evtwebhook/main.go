@@ -37,6 +37,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,11 +48,18 @@ import (
 	adapter "github.com/pokd/pokd/services/settlement-adapters"
 )
 
+const subscriptionQueueSize = 256
+
+type queuedDelivery struct {
+	eventID string
+	body    []byte
+}
+
 type subscription struct {
-	ID      string   `json:"id"`
-	URL     string   `json:"url"`
-	Secret  string   `json:"secret"`
-	Events  []string `json:"events,omitempty"`
+	ID     string   `json:"id"`
+	URL    string   `json:"url"`
+	Secret string   `json:"secret"`
+	Events []string `json:"events,omitempty"`
 }
 
 type config struct {
@@ -96,48 +104,121 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	client, err := cmthttp.New(*node, *wsEndpoint)
-	if err != nil {
-		fatal(err)
-	}
-	// Connect with retry: the node may still be starting.
-	var events <-chan ctypes.ResultEvent
-	for {
-		if err := client.Start(); err == nil {
-			events, err = client.Subscribe(ctx, "", "tm.event='Tx'", 128)
-			if err == nil {
-				break
-			}
-		}
-		fmt.Fprintf(os.Stderr, "evtwebhook: waiting for node events (%v)\n", err)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(3 * time.Second):
-		}
-	}
-	fmt.Println("evtwebhook: subscribed to tm.event='Tx'")
+	queues := startWorkers(ctx, &cfg)
 
+	reconnectDelay := time.Second
 	for {
-		select {
-		case <-ctx.Done():
+		if ctx.Err() != nil {
 			fmt.Println("evtwebhook: shutting down")
 			return
-		case ev := <-events:
-			etx, ok := ev.Data.(tmtypes.EventDataTx)
-			if !ok {
-				continue
+		}
+		client, err := cmthttp.New(*node, *wsEndpoint)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "evtwebhook: invalid node client (%v)\n", err)
+			if !sleepContext(ctx, reconnectDelay) {
+				return
 			}
-			txHashBytes := sha256.Sum256(etx.Tx) // CometBFT tx hash = sha256(tx)
-			dispatch(&cfg, *chainID, hex.EncodeToString(txHashBytes[:]), etx.Height, ev.Events)
+			reconnectDelay = nextBackoff(reconnectDelay)
+			continue
+		}
+		var events <-chan ctypes.ResultEvent
+		if err := client.Start(); err != nil {
+			fmt.Fprintf(os.Stderr, "evtwebhook: waiting for node events (%v)\n", err)
+			if !sleepContext(ctx, reconnectDelay) {
+				return
+			}
+			reconnectDelay = nextBackoff(reconnectDelay)
+			continue
+		}
+		events, err = client.Subscribe(ctx, "", "tm.event='Tx'", 128)
+		if err != nil {
+			_ = client.Stop()
+			fmt.Fprintf(os.Stderr, "evtwebhook: subscribe failed (%v)\n", err)
+			if !sleepContext(ctx, reconnectDelay) {
+				return
+			}
+			reconnectDelay = nextBackoff(reconnectDelay)
+			continue
+		}
+		reconnectDelay = time.Second
+		fmt.Println("evtwebhook: subscribed to tm.event='Tx'")
+
+		streamClosed := false
+		for !streamClosed {
+			select {
+			case <-ctx.Done():
+				_ = client.Stop()
+				fmt.Println("evtwebhook: shutting down")
+				return
+			case ev, ok := <-events:
+				if !ok {
+					fmt.Fprintln(os.Stderr, "evtwebhook: websocket stream closed, reconnecting")
+					streamClosed = true
+					break
+				}
+				etx, ok := ev.Data.(tmtypes.EventDataTx)
+				if !ok {
+					continue
+				}
+				txHashBytes := sha256.Sum256(etx.Tx) // CometBFT tx hash = sha256(tx)
+				enqueueEvents(&cfg, queues, *chainID, hex.EncodeToString(txHashBytes[:]), etx.Height, ev.Events)
+			}
+		}
+		_ = client.Stop()
+		if !sleepContext(ctx, reconnectDelay) {
+			return
 		}
 	}
 }
 
-func dispatch(cfg *config, chainID, txHash string, height int64, events map[string][]string) {
-	byType := groupAttributes(events)
+func nextBackoff(cur time.Duration) time.Duration {
+	next := cur * 2
+	if next > 30*time.Second {
+		return 30 * time.Second
+	}
+	return next
+}
+
+func sleepContext(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+func startWorkers(ctx context.Context, cfg *config) map[string]chan queuedDelivery {
+	queues := make(map[string]chan queuedDelivery, len(cfg.Subscriptions))
 	for _, sub := range cfg.Subscriptions {
-		for _, p := range buildPayloads(chainID, txHash, height, byType) {
+		s := sub
+		ch := make(chan queuedDelivery, subscriptionQueueSize)
+		queues[s.ID] = ch
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case item, ok := <-ch:
+					if !ok {
+						return
+					}
+					deliver(ctx, s, item.eventID, item.body)
+				}
+			}
+		}()
+	}
+	return queues
+}
+
+func enqueueEvents(cfg *config, queues map[string]chan queuedDelivery, chainID, txHash string, height int64, events map[string][]string) {
+	byType := groupAttributes(events)
+	payloads := buildPayloads(chainID, txHash, height, byType)
+	for _, sub := range cfg.Subscriptions {
+		ch := queues[sub.ID]
+		for _, p := range payloads {
 			if len(sub.Events) > 0 && !contains(sub.Events, p.EventType) {
 				continue
 			}
@@ -146,7 +227,15 @@ func dispatch(cfg *config, chainID, txHash string, height int64, events map[stri
 				fmt.Fprintf(os.Stderr, "evtwebhook: marshal %s: %v\n", sub.ID, err)
 				continue
 			}
-			deliver(sub, p.EventID, body)
+			if ch == nil {
+				deliver(context.Background(), sub, p.EventID, body)
+				continue
+			}
+			select {
+			case ch <- queuedDelivery{eventID: p.EventID, body: body}:
+			default:
+				fmt.Fprintf(os.Stderr, "evtwebhook: subscription %s queue full (%d), dropping event %s\n", sub.ID, subscriptionQueueSize, p.EventID)
+			}
 		}
 	}
 }
@@ -214,12 +303,20 @@ func eventID(txHash string, height int64, eventType string, attrs map[string][]s
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func deliver(sub subscription, eventID string, body []byte) {
+func deliver(ctx context.Context, sub subscription, eventID string, body []byte) {
 	sig := hex.EncodeToString(adapter.ComputeWebhookSignature(body, sub.Secret))
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{
+		Timeout: 15 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	backoff := []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second}
 	for attempt := 0; attempt <= len(backoff); attempt++ {
-		req, err := http.NewRequest(http.MethodPost, sub.URL, bytes.NewReader(body))
+		if ctx.Err() != nil {
+			return
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, sub.URL, bytes.NewReader(body))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "evtwebhook: %s bad url: %v\n", sub.ID, err)
 			return
@@ -227,10 +324,11 @@ func deliver(sub subscription, eventID string, body []byte) {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-POKD-Signature", sig)
 		req.Header.Set("X-POKD-Event-Id", eventID)
+		req.Header.Set("X-POKD-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
 		resp, err := client.Do(req)
 		if err == nil {
 			_, _ = io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 				fmt.Printf("evtwebhook: delivered %s -> %s (attempt %d)\n", eventID, sub.ID, attempt+1)
 				return
@@ -243,7 +341,9 @@ func deliver(sub subscription, eventID string, body []byte) {
 		}
 		if attempt < len(backoff) {
 			fmt.Fprintf(os.Stderr, "evtwebhook: %s -> %s attempt %d failed (%v), retrying in %s\n", eventID, sub.ID, attempt+1, err, backoff[attempt])
-			time.Sleep(backoff[attempt])
+			if !sleepContext(ctx, backoff[attempt]) {
+				return
+			}
 		}
 	}
 	fmt.Fprintf(os.Stderr, "evtwebhook: %s -> %s EXHAUSTED retries (dropped)\n", eventID, sub.ID)

@@ -42,6 +42,73 @@ func (k Keeper) setParams(ctx sdk.Context, p *types.Params) error {
 	return k.storeService.OpenKVStore(ctx).Set(types.ParamsKey, bz)
 }
 
+// IsPaused returns true when external settlements and downstream obligation links
+// are halted by the module emergency pause parameter.
+func (k Keeper) IsPaused(ctx sdk.Context) (bool, error) {
+	p, err := k.GetParams(ctx)
+	if err != nil {
+		return false, err
+	}
+	return p.Paused, nil
+}
+
+// SetPaused toggles the emergency pause parameter when authorized by the
+// settlement authority or governance controller.
+func (k Keeper) SetPaused(ctx sdk.Context, signer string, paused bool) error {
+	current, err := k.GetParams(ctx)
+	if err != nil {
+		return err
+	}
+	if signer != current.Authority {
+		return errorsmod.Wrapf(types.ErrUnauthorized, "expected %s", current.Authority)
+	}
+	next := *current
+	next.Paused = paused
+	return k.setParams(ctx, &next)
+}
+
+// UpdateParams updates settlement operational parameters without changing
+// Authority. Authority rotation must invoke RotateAuthority explicitly.
+func (k Keeper) UpdateParams(ctx sdk.Context, signer string, params *types.Params) error {
+	current, err := k.GetParams(ctx)
+	if err != nil {
+		return err
+	}
+	if signer != current.Authority {
+		return errorsmod.Wrapf(types.ErrUnauthorized, "expected %s", current.Authority)
+	}
+	if params == nil {
+		return errorsmod.Wrap(types.ErrInvalid, "params are required")
+	}
+	if params.Authority != current.Authority {
+		return errorsmod.Wrap(types.ErrInvalid, "params.authority must equal current authority")
+	}
+	if err := params.Validate(); err != nil {
+		return errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	return k.setParams(ctx, params)
+}
+
+// RotateAuthority transfers settlement authority to a confirmed bech32 address.
+func (k Keeper) RotateAuthority(ctx sdk.Context, signer, newAuthority, confirm string) error {
+	current, err := k.GetParams(ctx)
+	if err != nil {
+		return err
+	}
+	if signer != current.Authority {
+		return errorsmod.Wrapf(types.ErrUnauthorized, "expected %s", current.Authority)
+	}
+	if newAuthority == "" || newAuthority != confirm || newAuthority == current.Authority {
+		return errorsmod.Wrap(types.ErrInvalid, "invalid new_authority confirmation")
+	}
+	next := *current
+	next.Authority = newAuthority
+	if err := next.Validate(); err != nil {
+		return errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	return k.setParams(ctx, &next)
+}
+
 func (k Keeper) GetProvider(ctx sdk.Context, id string) (*types.ProviderRecord, bool, error) {
 	bz, err := k.storeService.OpenKVStore(ctx).Get(types.ProviderKey(id))
 	if err != nil || bz == nil {

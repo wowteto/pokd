@@ -20,6 +20,7 @@ object BlockVerifier {
         val totalPower: Long,
         val blockHashHex: String,
         val votesChecked: Int,
+        val commitHeight: Long = 0L,
     )
 
     fun verifyBlock(block: JSONObject, validators: List<ValidatorInfo>, chainId: String): VerificationResult {
@@ -41,7 +42,7 @@ object BlockVerifier {
 
         var verifiedPower = 0L
         var checked = 0
-        val sigs = lastCommit.optJSONArray("signatures") ?: return VerificationResult(false, 0, totalPower, blockHash.toHex(), 0)
+        val sigs = lastCommit.optJSONArray("signatures") ?: return VerificationResult(false, 0, totalPower, blockHash.toHex(), 0, commitHeight)
         for (i in 0 until sigs.length()) {
             val sig = sigs.getJSONObject(i)
             // Real CometBFT RPC JSON encodes BlockIdFlag as integer 2, while
@@ -69,7 +70,7 @@ object BlockVerifier {
             }
         }
         val valid = totalPower > 0 && verifiedPower * 3 >= totalPower * 2
-        return VerificationResult(valid, verifiedPower, totalPower, blockHash.toHex(), checked)
+        return VerificationResult(valid, verifiedPower, totalPower, blockHash.toHex(), checked, commitHeight)
     }
 
     data class ValidatorInfo(val address: String, val pubkeyRaw: ByteArray, val votingPower: Long)
@@ -114,23 +115,35 @@ object BlockVerifier {
     fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 }
 
-fun httpGetJson(url: String, readTimeoutMs: Int = 30_000): JSONObject {
+fun httpGetJson(url: String, readTimeoutMs: Int = 30_000, authToken: String = ""): JSONObject {
     val conn = (URL(url).openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
         connectTimeout = 10_000
         // Gateway task creation can block a GET for ~1-2 min (on-chain tx
         // retries); callers that poll tasks pass a longer budget.
         readTimeout = readTimeoutMs
+        if (authToken.isNotBlank()) {
+            setRequestProperty("X-POKD-Token", authToken)
+        }
     }
-    val text = conn.inputStream.bufferedReader().use { it.readText() }
-    return JSONObject(text)
+    val code = conn.responseCode
+    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+    val text = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+    val json = JSONObject(text)
+    if (code !in 200..299) {
+        throw IllegalStateException("HTTP $code: ${json.optString("error", text)}")
+    }
+    return json
 }
 
-fun httpPostJson(url: String, body: JSONObject): JSONObject {
+fun httpPostJson(url: String, body: JSONObject, authToken: String = ""): JSONObject {
     val conn = (URL(url).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         doOutput = true
         setRequestProperty("Content-Type", "application/json")
+        if (authToken.isNotBlank()) {
+            setRequestProperty("X-POKD-Token", authToken)
+        }
         connectTimeout = 10_000
         // Gateway tx relay retries on-chain submission (worst case ~2 min);
         // the read budget must exceed that or registration/attestation POSTs

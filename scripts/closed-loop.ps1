@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
   POKD Android closed-loop test: localnet + mobile gateway + emulator + app.
@@ -19,17 +19,29 @@
   powershell -ExecutionPolicy Bypass -File scripts/closed-loop.ps1
 #>
 param(
-    [string]$Apk = "$env:TEMP\opencode\pokd-android\app\build\outputs\apk\debug\app-debug.apk",
-    [string]$AVD = "pokd",
+    [string]$Apk = "",
+    [string]$AVD = "",
     [switch]$Tcg,
     [int]$BootTimeoutMinutes = 10
 )
 
 $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
-$sdk = Join-Path $env:LOCALAPPDATA "Android\Sdk"
+if (-not $Apk) {
+    $repoApk = Join-Path $root "mobile\android\app\build\outputs\apk\debug\app-debug.apk"
+    $tmpApk = "$env:TEMP\opencode\pokd-android\app\build\outputs\apk\debug\app-debug.apk"
+    $Apk = if (Test-Path $repoApk) { $repoApk } else { $tmpApk }
+}
+$sdkCandidates = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, (Join-Path $env:LOCALAPPDATA "Android\Sdk"), "$env:TEMP\opencode\android-tools\sdk") | Where-Object { $_ -and (Test-Path $_) }
+$sdk = if ($sdkCandidates) { $sdkCandidates[0] } else { Join-Path $env:LOCALAPPDATA "Android\Sdk" }
 $adb = Join-Path $sdk "platform-tools\adb.exe"
 $emulator = Join-Path $sdk "emulator\emulator.exe"
+if (-not $AVD) {
+    $avds = @(& $emulator -list-avds 2>$null | Where-Object { $_ -and $_.Trim() })
+    if ($avds -contains "pokd") { $AVD = "pokd" }
+    elseif ($avds.Count -gt 0) { $AVD = $avds[0].Trim() }
+    else { $AVD = "pokd" }
+}
 $buildDir = Join-Path $root "chain\build"
 $env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User')
 

@@ -1,75 +1,40 @@
-# Internal Security Review (gosec + manual checks)
+# Internal Security Review (`gosec` + Manual Hardening)
 
-Date: 2026-12-14 · Tool: gosec (latest) · Scope: all hand-written Go
-(`chain/app`, `chain/cmd`, `chain/x`, `per`, `sdk/go`,
-`services/settlement-adapters`, `node/home`), generated protobuf excluded.
+Date: 2026-12-18 · Tool: `gosec` (`-exclude-generated`) · Toolchain: `go1.27.5`
 
-**This is an internal self-review, not an independent security audit.** The
-developer cannot certify the security of their own code; an external audit
-remains BLOCKED (see docs/operations/MAINNET_READINESS.md S1). Nothing here
-should be read as "secure" in absolute terms.
+Scope: all hand-written Go across all 6 modules (`chain/app`, `chain/cmd`, `chain/x`, `per`, `sdk/go`, `services/settlement-adapters`, `node/home`, `services/reality`), generated `.pb.go` excluded.
 
-## Results (final, after remediation)
+**This is an internal self-review and static scan (`gosec` + manual hardening), not an independent third-party security audit.** Commissioned third-party audit (`S1`) is an external organizational step outside repository automation.
 
-| Scope | Files | Issues |
-| --- | ---: | ---: |
-| `chain` hand-written (app/cmd/x) | 79 | **0** |
-| `per` | 6 | **0** |
-| `sdk/go` | 3 | **0** |
-| `services/settlement-adapters` | 4 | **0** |
-| `node/home` | 4 | **0** |
+## Verified Scan Results (2026-12-18)
 
-CI now runs the same scan (`.github/workflows/ci.yml`, job `gosec`) and fails
-on any unexplained finding.
+| Scope | Files | Lines | `#nosec` (justified) | Issues |
+| --- | ---: | ---: | ---: | ---: |
+| `per` | 6 | 983 | 0 | **0** |
+| `sdk/go` | 3 | 211 | 0 | **0** |
+| `services/settlement-adapters` | 5 | 664 | 0 | **0** |
+| `node/home` | 4 | 547 | 2 | **0** |
+| `services/reality` | 23 | 5,491 | 11 | **0** |
+| `chain` (`./app/...`, `./cmd/...`, `./x/...`) | 86 | 18,511 | 39 | **0** |
 
-## Round 1 findings and dispositions
+CI enforces `gosec -exclude-generated` on every PR and push across all 6 modules (`.github/workflows/ci.yml`).
 
-Initial triaged scan of `chain` hand-written code had 37 findings. All were
-dispositioned in code, not just documented:
+## Key Hardening & Remediations Completed (2026-12-18)
 
-| Count | Rule | Disposition |
-| ---: | --- | --- |
-| 11 | G104 unhandled errors | **Fixed in code.** Iterator `Close()` errors are now explicitly assigned (original error takes precedence); `fmt.Sscanf` results in `movclient`/`mobilegw` are checked and returned/handled. |
-| 8+6+3+1 | G115 integer conversions | **Fixed in code or bounded.** Byte-encoding loops replaced with `binary.BigEndian` (identical bytes). Length comparisons rewritten as `int64` comparisons. Counts guarded by `MaxUint32` checks; negative block heights rejected before `uint64` conversion. Remaining conversions carry narrow `#nosec G115` notes citing the exact upstream validation (e.g. attestation heights > 0 are enforced in the msg server before signature verification; validator power is validated to [1, 10^9] via `GenesisState.Validate` in `validateSet`). |
-| 3 | G107 / G704 variable URL | **Justified, documented.** URLs are built only from operator-configured startup values (`rpcHTTP`, hardcoded localhost `gatewayBase`). Remote clients cannot set them. `#nosec` notes record this at each site. |
-| 1 | G204 / G702 subprocess | **Justified, documented.** `exec.Command` runs the operator-configured `pokdd` binary with internally built argv arrays — no shell. Client input reaches argv only as single entries after hex decoding and length checks. |
-| 1 | G112 HTTP server without timeouts | **Fixed in code.** `mobilegw` now uses an `http.Server` with header/read/write/idle timeouts. |
+- **Substrate & Upgrade Safety (`chain/`)**: Wired `x/upgrade` (`PreBlocker`, store loaders, version map persistence), live CometBFT validator export in `ExportAppStateAndValidators`, non-zero default `min_gas_prices=0.0025upokd`, and cross-module reconciliation tool (`chain/cmd/reconcilectl`).
+- **Consensus & Module Authorization (`chain/x/*`)**:
+  - Two-part `MsgUpdateParams` (forbids silent authority mutation) paired with explicit `MsgRotateAuthority` (`new_authority == confirm_new_authority`) across all 10 modules.
+  - `x/governance`: action-mandate scoping (`BodyAllowsAction`), rollback snapshots (`EmergencySnapshotRecord`) upon `RatifyEmergency(false)` or `EndBlock` expiry, `EligibleVoters` genesis persistence, `UpgradeKeeper`/`SettlementKeeper` integration.
+  - `x/settlement`, `x/economics`, `x/nodecapital`, `x/rights`: enforced `IsPaused` settlement gates, identity-bound party/payment-address matching (`MatchesPartyRef`), `ERC-20` exact Transfer event verification in `services/settlement-adapters/evm.go` and `mobilegw` contract pinning.
+  - `x/sponsorship`, `x/verification`, `x/agent`: account-level reservation tracking & feegrant delta sync; strict `ResolveDispute` tie rejection (never picks `"invalid"` lexicographically), monotonic per-verifier nonces, 256-block rolling hash window (`BeginBlock`), `O(expired)` deadline index (`EndBlock`); dynamic `x/identity.IsController` lookup, parent expiry checks, and `O(children)` indexed cascade revocation in `x/agent`.
+- **Daemons, Reality Service, SDKs & Frontends**:
+  - `mobilegw`: atomic durable JSON state file (`tasks`, `consumedEVMHashes`, bounded `seenWebhookEvents`), `txMu` sequence serialization, non-blocking `handleNextTask`, allowlisted RPC query parameters (`height`, `page`, `per_page`), strict webhook timestamp/event-id mode, and `*big.Int` precision parsing.
+  - `evtwebhook`: WebSocket close detection with exponential-backoff reconnect, bounded async per-subscription queues, redirect-disabled `http.Client`, `X-POKD-Timestamp` signing header.
+  - `services/reality`: eliminated client-controlled `HumanApproved` bypass (requires authenticated owner), bound `quote.OfferID == offer.ID`, closed empty-actor `ExerciseRight`/`RevokeRight`/`SettleRight` gaps, overflow-safe quantity/limit math, fail-closed non-loopback startup without API token, locked atomic `FileStore` and `ManualAdapterWithState`.
+  - `services/settlement-adapters/examples/receiver`: added explicit `http.Server` timeouts (resolved `G114`).
+  - `sdk/typescript` & Web UIs: full BIP-173 Bech32 checksum + mixed-case validation in `wallet.js`, `feeAmount`/`feeGranter` + new message builders in `tx.js`, zero `.innerHTML` XSS sinks in `explorer/app.js` and `apps/wallet-explorer/index.html`, `/cosmos.bank.v1beta1.MsgSend` typeUrl fix, and `path.relative` traversal guard in `apps/wallet-explorer/serve.mjs`.
+  - `mobile/android`: `X-POKD-Token` support, HTTP status checks in `httpGetJson`, persistent monotonic nonces, and `last_commit` `commitHeight` alignment (`latestHeight - 1`).
 
-`node/home` initially had 2 findings (G204, G304); both are operator-local
-inputs (the operator's own config path and pokdd binary path) and are now
-annotated with those justifications at the call sites.
+## Residual Risk
 
-## Manual review notes (attacker-side pass)
-
-- **Secrets:** repository scan found no private keys or seed phrases in
-  committed files; `.gitignore` excludes keys and build/data directories.
-- **Input validation:** gateway handlers hex-decode and length-check pubkeys
-  and signatures before any chain interaction (32-byte pubkey, 64-byte
-  signature). Chain msg servers validate heights, amounts, quorum counts and
-  statuses at the boundary.
-- **AuthZ:** state-changing messages check the configured authority or the
-  relevant signer server-side in each keeper; mobile devices hold no BFT
-  voting power and cannot authorize validator-set changes.
-- **SSRF surface:** the PC gateway proxies only fixed paths on its
-  operator-configured RPC endpoint. It must never be deployed with a
-  client-controlled RPC URL, and must not be exposed to untrusted networks
-  without authentication — it is a devnet relay, not a public service.
-- **Error handling:** iterator-close and parse errors no longer silently
-  discard state-bearing failures (see G104 above).
-
-## Residual risk and required follow-up
-
-1. gosec is a static checker, not a proof. Logic bugs, consensus issues and
-   cryptographic misuse need an **independent external audit** (S1, BLOCKED).
-2. Keep CI green: new `#nosec` annotations require the justification comment
-   pattern used here (exact upstream check cited).
-3. `govulncheck` results are tracked separately in
-   `docs/security/GOVULNCHECK_REPORT.md`; a clean scan there is also required
-   before any mainnet claim.
-
-Commands:
-
-```powershell
-cd chain
-gosec -exclude-generated ./app/... ./cmd/... ./x/...
-```
+Static analysis and unit/devnet testing do not replace an **independent third-party security audit** (external operational step `S1` not run inside this repository).

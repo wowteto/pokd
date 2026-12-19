@@ -9,6 +9,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,15 +17,17 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
-	"strconv"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -34,21 +37,32 @@ import (
 	settloadapters "github.com/pokd/pokd/services/settlement-adapters"
 )
 
+const (
+	maxSeenWebhookEvents = 50000
+	cliTimeout           = 30 * time.Second
+)
+
 type gateway struct {
-	pokdd         string
-	home          string
-	chainID       string
-	node          string // tcp://host:port for CLI
-	rpcHTTP       string // http://host:port for RPC proxy
-	owner         string // relayer account address (from keyring)
-	account       string // keyring account name used for relayed txs
-	webhookSecret string
+	pokdd          string
+	home           string
+	chainID        string
+	node           string // tcp://host:port for CLI
+	rpcHTTP        string // http://host:port for RPC proxy
+	owner          string // relayer account address (from keyring)
+	account        string // keyring account name used for relayed txs
+	keyringBackend string
+	fees           string
+	feeGranter     string
+	gas            string
+	webhookSecret  string
 	// webhookSecrets optionally maps providerID -> HMAC secret (audit
 	// R3-08). When non-empty, webhooks verify per-provider and unknown
 	// providers are rejected; the single shared secret then does not
 	// authenticate any provider.
 	webhookSecrets    map[string]string
+	strictWebhooks    bool
 	seenWebhookEvents map[string]bool
+	seenWebhookOrder  []string
 	authToken         string // shared API token; empty = no client auth (loopback devnet only)
 
 	// EVM confirmation rail (audit F-02): disabled unless evmRPC is pinned by
@@ -56,8 +70,18 @@ type gateway struct {
 	evmRPC            string
 	evmChainID        string
 	evmConfirmations  int64
-	consumedEVMHashes map[string]string // lower(txHash) -> settlementID (in-memory; see audit report)
+	erc20Contracts    map[string]string // uppercase currency -> pinned EVM ERC-20 token contract
+	consumedEVMHashes map[string]string // lower(txHash) -> settlementID
 
+	stateFile  string
+	httpClient *http.Client
+
+	// Optional overrides for deterministic unit tests.
+	runTxFn func(args ...string) (map[string]any, error)
+	queryFn func(args ...string) (map[string]any, error)
+	evmFn   func(ctx context.Context, txHash, expectedTo, expectedFrom string, minAmount *big.Int, tokenContract string) (string, error)
+
+	txMu  sync.Mutex // serialize relayer account sequence across concurrent requests
 	mu    sync.Mutex
 	tasks map[string]*taskInfo // by task id
 }
@@ -65,10 +89,16 @@ type gateway struct {
 type taskInfo struct {
 	TaskID    string   `json:"task_id"`
 	TaskType  string   `json:"task_type"`
-	InputHash []byte   `json:"-"`
+	InputHash []byte   `json:"input_hash"`
 	Epoch     uint64   `json:"epoch"`
-	Assigned  [][]byte `json:"-"`
+	Assigned  [][]byte `json:"assigned"`
 	Deadline  int64    `json:"deadline_height"`
+}
+
+type persistedState struct {
+	Tasks             map[string]*taskInfo `json:"tasks"`
+	ConsumedEVMHashes map[string]string    `json:"consumed_evm_hashes"`
+	SeenWebhookOrder  []string             `json:"seen_webhook_events"`
 }
 
 func main() {
@@ -79,12 +109,19 @@ func main() {
 	rpcHTTP := flag.String("rpc", "http://127.0.0.1:26657", "CometBFT RPC HTTP base URL")
 	listen := flag.String("listen", "127.0.0.1:8080", "listen address")
 	account := flag.String("account", "validator", "relayer account name in keyring")
+	keyringBackend := flag.String("keyring-backend", "test", "keyring backend (test, os, file)")
+	fees := flag.String("fees", "1000upokd", "transaction fee passed to pokdd tx")
+	feeGranter := flag.String("fee-granter", "", "optional x/feegrant granter address for relayed txs")
+	gas := flag.String("gas", "400000", "gas limit per transaction")
+	stateFile := flag.String("state-file", "", "durable state file path (default: <home>/mobilegw-state.json when -home is non-empty)")
 	webhookSecret := flag.String("webhook-secret", "", "HMAC secret for payment webhooks (default: $POKD_WEBHOOK_SECRET, else a random ephemeral secret)")
 	webhookSecrets := flag.String("webhook-secrets", "", "per-provider HMAC secrets as JSON object {providerID:secret} (default: $POKD_WEBHOOK_SECRETS_JSON); overrides -webhook-secret")
+	strictWebhooks := flag.Bool("strict-webhooks", false, "require non-zero timestamp and event_id on every webhook (auto-enabled on non-loopback listen)")
 	authToken := flag.String("token", "", "shared API token clients must send as X-POKD-Token (default: $POKD_GATEWAY_TOKEN; empty = no auth, loopback devnet only)")
 	evmRPC := flag.String("evm-rpc", "", "operator-pinned EVM JSON-RPC URL for /evm/confirm (empty = endpoint disabled)")
 	evmChainID := flag.String("evm-chain-id", "", "expected EVM chain ID as hex (e.g. 0x1) for /evm/confirm; empty = no chain pin")
 	evmConfirmations := flag.Int64("evm-confirmations", 12, "minimum confirmations required for /evm/confirm")
+	erc20ContractsJSON := flag.String("erc20-contracts", "", "JSON object {CURRENCY:contractAddress} pinning approved ERC-20 contracts for /evm/confirm (default: $POKD_ERC20_CONTRACTS_JSON)")
 	flag.Parse()
 
 	// Webhook secret resolution: flag > env > random ephemeral. A hardcoded
@@ -133,25 +170,79 @@ func main() {
 	if token == "" {
 		token = os.Getenv("POKD_GATEWAY_TOKEN")
 	}
+	nonLoopback := !isLoopbackListen(*listen)
 	// Audit F-03: fail closed — never bind beyond loopback without client
 	// auth, because this gateway submits transactions with the operator key.
-	if token == "" && !isLoopbackListen(*listen) {
+	if token == "" && nonLoopback {
 		fatal(fmt.Errorf("refusing to listen on non-loopback %q without -token/$POKD_GATEWAY_TOKEN: the gateway relays transactions through the operator key; bind loopback or set a token", *listen))
 	}
 
-	owner, err := resolveOwner(*pokdd, *home, *account)
+	erc20Raw := *erc20ContractsJSON
+	if erc20Raw == "" {
+		erc20Raw = os.Getenv("POKD_ERC20_CONTRACTS_JSON")
+	}
+	erc20Contracts := map[string]string{}
+	if erc20Raw != "" {
+		var parsed map[string]string
+		if err := json.Unmarshal([]byte(erc20Raw), &parsed); err != nil {
+			fatal(fmt.Errorf("parse -erc20-contracts JSON: %w", err))
+		}
+		for cur, addr := range parsed {
+			if !isEVMAddress(addr) {
+				fatal(fmt.Errorf("invalid ERC-20 contract address %q for currency %q", addr, cur))
+			}
+			erc20Contracts[strings.ToUpper(strings.TrimSpace(cur))] = strings.ToLower(addr)
+		}
+	}
+
+	owner, err := resolveOwner(*pokdd, *home, *account, *keyringBackend)
 	if err != nil {
 		fatal(err)
+	}
+	sf := *stateFile
+	if sf == "" && *home != "" {
+		sf = filepath.Join(*home, "mobilegw-state.json")
 	}
 	g := &gateway{
 		pokdd: *pokdd, home: *home, chainID: *chainID,
 		node: *node, rpcHTTP: strings.TrimSuffix(*rpcHTTP, "/"),
-		owner: owner, account: *account, webhookSecret: secret, webhookSecrets: secretsMap,
+		owner: owner, account: *account, keyringBackend: *keyringBackend,
+		fees: *fees, feeGranter: *feeGranter, gas: *gas,
+		webhookSecret: secret, webhookSecrets: secretsMap,
+		strictWebhooks:    *strictWebhooks || nonLoopback,
 		seenWebhookEvents: map[string]bool{}, authToken: token,
 		evmRPC: strings.TrimSuffix(*evmRPC, "/"), evmChainID: *evmChainID, evmConfirmations: *evmConfirmations,
-		consumedEVMHashes: map[string]string{}, tasks: map[string]*taskInfo{},
+		erc20Contracts: erc20Contracts, consumedEVMHashes: map[string]string{},
+		stateFile: sf,
+		httpClient: &http.Client{
+			Timeout: 15 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		tasks: map[string]*taskInfo{},
+	}
+	if err := g.loadState(); err != nil {
+		fatal(fmt.Errorf("load state: %w", err))
 	}
 
+	mux := g.routes()
+
+	fmt.Printf("mobilegw owner=%s chain=%s listen=%s strict_webhooks=%v\n", g.owner, g.chainID, *listen, g.strictWebhooks)
+	server := &http.Server{ //nolint:gosec // timeouts are set below
+		Addr:              *listen,
+		Handler:           withCors(g.withAuth(http.MaxBytesHandler(mux, 1<<20))),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	if err := server.ListenAndServe(); err != nil {
+		fatal(err)
+	}
+}
+
+func (g *gateway) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /info", g.handleInfo)
 	mux.HandleFunc("GET /status", g.proxyRPC("status"))
@@ -167,19 +258,105 @@ func main() {
 	mux.HandleFunc("GET /query/rights", g.handleRightsByHolder)
 	mux.HandleFunc("GET /query/right", g.handleRight)
 	mux.HandleFunc("GET /query/delegation", g.handleDelegation)
+	return mux
+}
 
-	fmt.Printf("mobilegw owner=%s chain=%s listen=%s\n", g.owner, g.chainID, *listen)
-	server := &http.Server{ //nolint:gosec // timeouts are set below
-		Addr:              *listen,
-		Handler:           withCors(g.withAuth(http.MaxBytesHandler(mux, 1<<20))),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       120 * time.Second,
+func (g *gateway) loadState() error {
+	if g.stateFile == "" {
+		return nil
 	}
-	if err := server.ListenAndServe(); err != nil {
-		fatal(err)
+	bz, err := os.ReadFile(g.stateFile) // #nosec G304 -- operator-configured state path
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	var st persistedState
+	if err := json.Unmarshal(bz, &st); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if st.Tasks != nil {
+		g.tasks = st.Tasks
+	}
+	if st.ConsumedEVMHashes != nil {
+		for k, v := range st.ConsumedEVMHashes {
+			if v != "" {
+				g.consumedEVMHashes[k] = v
+			}
+		}
+	}
+	for _, eid := range st.SeenWebhookOrder {
+		if eid != "" && !g.seenWebhookEvents[eid] {
+			g.seenWebhookEvents[eid] = true
+			g.seenWebhookOrder = append(g.seenWebhookOrder, eid)
+		}
+	}
+	return nil
+}
+
+// saveStateLocked persists tasks, consumed EVM hashes, and seen webhook event
+// IDs atomically. Callers must hold g.mu.
+func (g *gateway) saveStateLocked() error {
+	if g.stateFile == "" {
+		return nil
+	}
+	consumed := make(map[string]string, len(g.consumedEVMHashes))
+	for k, v := range g.consumedEVMHashes {
+		if v != "" {
+			consumed[k] = v
+		}
+	}
+	st := persistedState{
+		Tasks:             g.tasks,
+		ConsumedEVMHashes: consumed,
+		SeenWebhookOrder:  g.seenWebhookOrder,
+	}
+	bz, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(g.stateFile)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".mobilegw-state-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+	}
+	if _, err := tmp.Write(bz); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	return os.Rename(tmpName, g.stateFile)
+}
+
+func (g *gateway) recordSeenWebhookEventLocked(eventID string) {
+	if eventID == "" || g.seenWebhookEvents[eventID] {
+		return
+	}
+	if len(g.seenWebhookOrder) >= maxSeenWebhookEvents {
+		oldest := g.seenWebhookOrder[0]
+		g.seenWebhookOrder = g.seenWebhookOrder[1:]
+		delete(g.seenWebhookEvents, oldest)
+	}
+	g.seenWebhookEvents[eventID] = true
+	g.seenWebhookOrder = append(g.seenWebhookOrder, eventID)
 }
 
 func fatal(err error) {
@@ -239,8 +416,11 @@ func isLoopbackListen(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func resolveOwner(pokdd, home, account string) (string, error) {
-	out, err := runCaptured(pokdd, "keys", "show", account, "-a", "--keyring-backend", "test", "--home", home)
+func resolveOwner(pokdd, home, account, keyringBackend string) (string, error) {
+	if keyringBackend == "" {
+		keyringBackend = "test"
+	}
+	out, err := runCaptured(pokdd, "keys", "show", account, "-a", "--keyring-backend", keyringBackend, "--home", home)
 	if err != nil {
 		return "", fmt.Errorf("resolve owner: %w", err)
 	}
@@ -252,11 +432,13 @@ func resolveOwner(pokdd, home, account string) (string, error) {
 }
 
 func runCaptured(name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), cliTimeout)
+	defer cancel()
 	// #nosec G204 G702 -- name is the operator-configured pokdd binary path (CLI flag);
 	// args are fixed pokdd subcommands built internally, never a shell, and
 	// client-supplied values reach here only as single argv entries after hex
 	// decoding/length checks in the handlers.
-	cmd := exec.Command(name, args...)
+	cmd := exec.CommandContext(ctx, name, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -266,12 +448,43 @@ func runCaptured(name string, args ...string) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
-// runTx executes a pokdd tx with retries (early-height state races are known).
+func decodeJSONNumberMap(raw []byte) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var resp map[string]any
+	if err := dec.Decode(&resp); err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+// runTx executes a pokdd tx serialized by txMu so relayer account sequences never collide.
 func (g *gateway) runTx(args ...string) (map[string]any, error) {
+	if g.runTxFn != nil {
+		return g.runTxFn(args...)
+	}
+	g.txMu.Lock()
+	defer g.txMu.Unlock()
+
+	kb := g.keyringBackend
+	if kb == "" {
+		kb = "test"
+	}
+	gas := g.gas
+	if gas == "" {
+		gas = "400000"
+	}
+	fees := g.fees
+	if fees == "" {
+		fees = "1000upokd"
+	}
 	full := append([]string{"tx"}, args...)
-	full = append(full, "--from", g.account, "--keyring-backend", "test", "--home", g.home,
-		"--chain-id", g.chainID, "--node", g.node, "--yes", "--gas", "400000",
-		"--fees", "0upokd", "--output", "json")
+	full = append(full, "--from", g.account, "--keyring-backend", kb, "--home", g.home,
+		"--chain-id", g.chainID, "--node", g.node, "--yes", "--gas", gas,
+		"--fees", fees, "--output", "json")
+	if g.feeGranter != "" {
+		full = append(full, "--fee-granter", g.feeGranter)
+	}
 
 	var lastErr error
 	for attempt := 0; attempt < 6; attempt++ {
@@ -281,16 +494,18 @@ func (g *gateway) runTx(args ...string) (map[string]any, error) {
 			time.Sleep(3 * time.Second)
 			continue
 		}
-		var resp map[string]any
-		if err := json.Unmarshal(out, &resp); err != nil {
+		resp, err := decodeJSONNumberMap(out)
+		if err != nil {
 			lastErr = err
 			time.Sleep(2 * time.Second)
 			continue
 		}
-		if code, _ := resp["code"].(float64); code != 0 {
-			lastErr = fmt.Errorf("tx rejected code=%v log=%v", resp["code"], resp["raw_log"])
-			time.Sleep(2 * time.Second)
-			continue
+		if code, ok := resp["code"].(json.Number); ok {
+			if n, err := code.Int64(); err == nil && n != 0 {
+				lastErr = fmt.Errorf("tx rejected code=%v log=%v", resp["code"], resp["raw_log"])
+				time.Sleep(2 * time.Second)
+				continue
+			}
 		}
 		return resp, nil
 	}
@@ -298,17 +513,16 @@ func (g *gateway) runTx(args ...string) (map[string]any, error) {
 }
 
 func (g *gateway) query(args ...string) (map[string]any, error) {
+	if g.queryFn != nil {
+		return g.queryFn(args...)
+	}
 	full := append([]string{"query"}, args...)
 	full = append(full, "--home", g.home, "--node", g.node, "--output", "json")
 	out, err := runCaptured(g.pokdd, full...)
 	if err != nil {
 		return nil, err
 	}
-	var resp map[string]any
-	if err := json.Unmarshal(out, &resp); err != nil {
-		return nil, err
-	}
-	return resp, nil
+	return decodeJSONNumberMap(out)
 }
 
 func (g *gateway) handleInfo(w http.ResponseWriter, r *http.Request) {
@@ -318,23 +532,55 @@ func (g *gateway) handleInfo(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (g *gateway) client() *http.Client {
+	if g.httpClient != nil {
+		return g.httpClient
+	}
+	return &http.Client{Timeout: 15 * time.Second}
+}
+
 func (g *gateway) proxyRPC(method string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		url := g.rpcHTTP + "/" + method
-		if q := r.URL.RawQuery; q != "" {
-			url += "?" + q
+		u, err := url.Parse(g.rpcHTTP + "/" + method)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
 		}
-		resp, err := http.Get(url) // #nosec G107 G704 -- g.rpcHTTP is operator-configured at startup; clients cannot set it (SSRF surface documented in docs/security/GOSEC_REPORT.md)
+		qOut := url.Values{}
+		qIn := r.URL.Query()
+		for _, k := range []string{"height", "page", "per_page"} {
+			if raw := strings.TrimSpace(qIn.Get(k)); raw != "" {
+				if v, err := bigIntPositive(raw); err == nil {
+					qOut.Set(k, v.String())
+				}
+			}
+		}
+		u.RawQuery = qOut.Encode()
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u.String(), nil) // #nosec G107 G704 -- g.rpcHTTP is operator-pinned at startup; query allows only numeric height/page params
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		resp, err := g.client().Do(req) // #nosec G107 G704 -- g.rpcHTTP is operator-configured at startup
 		if err != nil {
 			writeErr(w, http.StatusBadGateway, err.Error())
 			return
 		}
 		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.WriteHeader(resp.StatusCode)
 		_, _ = w.Write(body)
 	}
+}
+
+func bigIntPositive(s string) (*big.Int, error) {
+	n, ok := new(big.Int).SetString(s, 10)
+	if !ok || n.Sign() <= 0 {
+		return nil, fmt.Errorf("must be positive integer")
+	}
+	return n, nil
 }
 
 type registerRequest struct {
@@ -369,9 +615,18 @@ func (g *gateway) handleRegister(w http.ResponseWriter, r *http.Request) {
 		"--pop-signature", req.PopSignatureHex,
 	)
 	if err != nil {
-		if !strings.Contains(strings.ToLower(err.Error()), "already") &&
-			!strings.Contains(strings.ToLower(err.Error()), "exist") {
+		// Verify on-chain whether this DID is genuinely registered with the same pubkey
+		// before treating an error as an idempotent replay.
+		existing, qErr := g.query("verification", "verifier", req.DID)
+		if qErr != nil {
 			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		vObj, _ := existing["verifier"].(map[string]any)
+		onChainKeyStr, _ := vObj["ed25519_pubkey"].(string)
+		onChainKey, decErr := decodeMaybeBase64(onChainKeyStr)
+		if decErr != nil || !bytes.Equal(onChainKey, pubkey) {
+			writeErr(w, http.StatusConflict, "verifier DID already registered with a different pubkey or failed: "+err.Error())
 			return
 		}
 	}
@@ -432,6 +687,9 @@ func (g *gateway) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		TaskID: taskID, TaskType: req.TaskType, InputHash: inputHash,
 		Epoch: req.Epoch, Assigned: assigned, Deadline: req.Deadline,
 	}
+	if saveErr := g.saveStateLocked(); saveErr != nil {
+		fmt.Fprintf(os.Stderr, "mobilegw saveState: %v\n", saveErr)
+	}
 	g.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"task_id": taskID})
 }
@@ -445,18 +703,20 @@ func (g *gateway) ensureTask(pubkeyHex string) {
 	inputHash := sha256.Sum256([]byte("pokd/block-header-task/" + pubkeyHex))
 	// Deadline: current height + 10000 via RPC status.
 	height := int64(0)
-	if resp, err := http.Get(g.rpcHTTP + "/status"); err == nil { //nolint:gosec
-		var st struct {
-			Result struct {
-				SyncInfo struct {
-					LatestBlockHeight string `json:"latest_block_height"`
-				} `json:"sync_info"`
-			} `json:"result"`
-		}
-		_ = json.NewDecoder(resp.Body).Decode(&st)
-		_ = resp.Body.Close()
-		if _, err := fmt.Sscanf(st.Result.SyncInfo.LatestBlockHeight, "%d", &height); err != nil {
-			height = 0 // fall back to the default deadline below
+	if req, reqErr := http.NewRequest(http.MethodGet, g.rpcHTTP+"/status", nil); reqErr == nil {
+		if resp, err := g.client().Do(req); err == nil { // #nosec G107 G704 -- g.rpcHTTP is operator-configured
+			var st struct {
+				Result struct {
+					SyncInfo struct {
+						LatestBlockHeight string `json:"latest_block_height"`
+					} `json:"sync_info"`
+				} `json:"result"`
+			}
+			_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&st)
+			_ = resp.Body.Close()
+			if _, err := fmt.Sscanf(st.Result.SyncInfo.LatestBlockHeight, "%d", &height); err != nil {
+				height = 0
+			}
 		}
 	}
 	deadline := height + 10000
@@ -472,20 +732,19 @@ func (g *gateway) ensureTask(pubkeyHex string) {
 		"--assigned-verifiers", pubkeyHex,
 	)
 	if err != nil {
-		// Task may already exist (duplicate create); fall through to the
-		// deterministic derivation below and cache it if open on-chain.
 		fmt.Fprintf(os.Stderr, "mobilegw ensureTask create-task: %v (deriving deterministic id)\n", err)
 	}
 	taskID := findEventAttr(resp, "task_id")
 	if taskID == "" {
-		// Deterministic fallback (audit: CreateTask historically emitted no
-		// event, so relays could never cache the task).
 		taskID = verttypes.TaskID("block_header", inputHash[:], 1, deadline)
 	}
 	g.mu.Lock()
 	g.tasks[taskID] = &taskInfo{
 		TaskID: taskID, TaskType: "block_header", InputHash: inputHash[:],
 		Epoch: 1, Assigned: [][]byte{pubkey}, Deadline: deadline,
+	}
+	if saveErr := g.saveStateLocked(); saveErr != nil {
+		fmt.Fprintf(os.Stderr, "mobilegw saveState: %v\n", saveErr)
 	}
 	g.mu.Unlock()
 }
@@ -497,18 +756,20 @@ func (g *gateway) handleNextTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "pubkey_hex must be hex")
 		return
 	}
+	// Snapshot candidate tasks without holding g.mu across blocking CLI calls.
 	g.mu.Lock()
-	defer g.mu.Unlock()
+	candidates := make([]*taskInfo, 0, len(g.tasks))
 	for _, task := range g.tasks {
-		assigned := false
 		for _, key := range task.Assigned {
 			if bytes.Equal(key, pubkey) {
-				assigned = true
+				candidates = append(candidates, task)
+				break
 			}
 		}
-		if !assigned {
-			continue
-		}
+	}
+	g.mu.Unlock()
+
+	for _, task := range candidates {
 		// Confirm still open on-chain.
 		q, err := g.query("verification", "task", task.TaskID)
 		if err != nil {
@@ -619,24 +880,18 @@ func (g *gateway) handlePomv(w http.ResponseWriter, r *http.Request) {
 }
 
 type evmConfirmRequest struct {
-	SettlementID string `json:"settlement_id"`
-	TxHash       string `json:"tx_hash"`
-	RPCURL       string `json:"rpc_url"`
-	ExpectedTo   string `json:"expected_to"`
-	AmountWei    string `json:"amount_wei"`
+	SettlementID  string `json:"settlement_id"`
+	TxHash        string `json:"tx_hash"`
+	RPCURL        string `json:"rpc_url"`
+	ExpectedTo    string `json:"expected_to"`
+	AmountWei     string `json:"amount_wei"`
+	TokenContract string `json:"token_contract,omitempty"`
 }
 
-// handleEVMConfirm verifies an external-chain payment receipt and submits
-// the settlement confirmation. Audit F-02 hardening: the endpoint is disabled
-// unless the operator pins an RPC URL (-evm-rpc); the client-supplied rpc_url
-// is ignored (SSRF/forged-RPC prevention). The on-chain settlement is loaded
-// first and the payment must match its exact amount and its payee_ref (which
-// must be an EVM address for this rail), the chain ID must match the pin, the
-// tx must be buried under the configured confirmation depth, and each txHash
-// may confirm at most one settlement (in-memory registry; see audit report
-// for the restart limitation).
+// handleEVMConfirm verifies an external-chain payment receipt (native or pinned ERC-20)
+// and submits the settlement confirmation atomically with durable tx_hash dedupe.
 func (g *gateway) handleEVMConfirm(w http.ResponseWriter, r *http.Request) {
-	if g.evmRPC == "" {
+	if g.evmRPC == "" && g.evmFn == nil {
 		writeErr(w, http.StatusServiceUnavailable, "EVM confirmation disabled: operator has not configured -evm-rpc")
 		return
 	}
@@ -665,12 +920,11 @@ func (g *gateway) handleEVMConfirm(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "settlement is not pending")
 		return
 	}
-	recordAmountVal, err := settlementAmount(record)
+	recordAmount, err := settlementAmountBig(record)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "settlement amount parse: "+err.Error())
 		return
 	}
-	recordAmount := big.NewInt(recordAmountVal)
 	if amount.Cmp(recordAmount) != 0 {
 		writeErr(w, http.StatusBadRequest, "amount_wei does not equal the on-chain settlement amount")
 		return
@@ -684,17 +938,27 @@ func (g *gateway) handleEVMConfirm(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "expected_to does not match the settlement payee_ref")
 		return
 	}
-	// Audit R3-03: the payer must be bound too — payer_ref must be an EVM
-	// address and the tx sender must equal it (adapter-enforced).
 	payerRef, _ := record["payer_ref"].(string)
 	if !isEVMAddress(payerRef) {
 		writeErr(w, http.StatusBadRequest, "settlement payer_ref is not an EVM address; cannot confirm via EVM rail")
 		return
 	}
+	currencyStr, _ := record["currency"].(string)
+	currencyUpper := strings.ToUpper(strings.TrimSpace(currencyStr))
+	pinnedContract := g.erc20Contracts[currencyUpper]
+	tokenContract := strings.ToLower(strings.TrimSpace(req.TokenContract))
+	if pinnedContract != "" {
+		if tokenContract != "" && tokenContract != pinnedContract {
+			writeErr(w, http.StatusBadRequest, "token_contract does not match operator-pinned ERC-20 contract for "+currencyUpper)
+			return
+		}
+		tokenContract = pinnedContract
+	} else if tokenContract != "" {
+		writeErr(w, http.StatusBadRequest, "ERC-20 token_contract is not pinned for currency "+currencyUpper)
+		return
+	}
+
 	txKey := strings.ToLower(req.TxHash)
-	// Reserve-before-verify (audit R3-02): close the check-then-act race
-	// within this process; the chain-side confirmation-hash/provider-ref
-	// uniqueness indexes are the durable backstop across restarts.
 	g.mu.Lock()
 	if prev, used := g.consumedEVMHashes[txKey]; used {
 		g.mu.Unlock()
@@ -711,23 +975,35 @@ func (g *gateway) handleEVMConfirm(w http.ResponseWriter, r *http.Request) {
 		g.mu.Unlock()
 	}()
 
-	verifier := settloadapters.NewEVMVerifier(g.evmRPC)
-	chainID, err := verifier.ChainID(r.Context())
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, "evm chain id: "+err.Error())
-		return
+	if g.evmFn != nil {
+		if _, err := g.evmFn(r.Context(), req.TxHash, payeeRef, payerRef, recordAmount, tokenContract); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	} else {
+		verifier := settloadapters.NewEVMVerifier(g.evmRPC)
+		chainID, err := verifier.ChainID(r.Context())
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, "evm chain id: "+err.Error())
+			return
+		}
+		if !strings.EqualFold(chainID, g.evmChainID) {
+			writeErr(w, http.StatusBadGateway, "evm chain id mismatch: "+chainID)
+			return
+		}
+		if tokenContract != "" {
+			if _, err := verifier.VerifyERC20Transfer(r.Context(), req.TxHash, tokenContract, payeeRef, payerRef, recordAmount, g.evmConfirmations); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		} else {
+			if _, err := verifier.VerifyPaymentExact(r.Context(), req.TxHash, payeeRef, payerRef, recordAmount, g.evmConfirmations); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
 	}
-	if !strings.EqualFold(chainID, g.evmChainID) {
-		writeErr(w, http.StatusBadGateway, "evm chain id mismatch: "+chainID)
-		return
-	}
-	if _, err := verifier.VerifyPaymentExact(r.Context(), req.TxHash, payeeRef, payerRef, recordAmount, g.evmConfirmations); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	// Bind evidence to THIS settlement + chain (audit R3-02): submitted hash
-	// covers settlement id and chain id, unlike the adapter's generic hash.
-	boundPreimage := "pokd/evm-confirm-bound/v1|" + req.SettlementID + "|" + strings.ToLower(g.evmChainID) + "|" + txKey + "|" + recordAmount.String() + "|" + strings.ToLower(payeeRef)
+	boundPreimage := "pokd/evm-confirm-bound/v1|" + req.SettlementID + "|" + strings.ToLower(g.evmChainID) + "|" + tokenContract + "|" + txKey + "|" + recordAmount.String() + "|" + strings.ToLower(payeeRef)
 	boundHash := sha256.Sum256([]byte(boundPreimage))
 	if _, err := g.runTx("settlement", "submit-confirmation",
 		"--settlement-id", req.SettlementID,
@@ -739,6 +1015,9 @@ func (g *gateway) handleEVMConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	g.mu.Lock()
 	g.consumedEVMHashes[txKey] = req.SettlementID
+	if saveErr := g.saveStateLocked(); saveErr != nil {
+		fmt.Fprintf(os.Stderr, "mobilegw saveState: %v\n", saveErr)
+	}
 	g.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"settled": true, "settlement_id": req.SettlementID, "tx_hash": req.TxHash})
 }
@@ -752,19 +1031,32 @@ func isEVMAddress(s string) bool {
 	return err == nil
 }
 
-// settlementAmount extracts the amount from a settlement query record.
-// ProtoJSON encodes int64 amounts as strings, so accept string, float64,
-// and json.Number forms (audit: webhook e2e caught a string-amount bug).
-func settlementAmount(record map[string]any) (int64, error) {
+// settlementAmountBig extracts exact integer amounts without float64 precision loss
+// so large 18-decimal EVM/ERC-20 wei amounts survive beyond int64/float64 limits.
+func settlementAmountBig(record map[string]any) (*big.Int, error) {
 	switch v := record["amount"].(type) {
-	case float64:
-		return int64(v), nil
 	case string:
-		return strconv.ParseInt(v, 10, 64)
+		n, ok := new(big.Int).SetString(strings.TrimSpace(v), 10)
+		if !ok {
+			return nil, fmt.Errorf("invalid integer amount %q", v)
+		}
+		return n, nil
 	case json.Number:
-		return v.Int64()
+		n, ok := new(big.Int).SetString(v.String(), 10)
+		if !ok {
+			return nil, fmt.Errorf("invalid json number amount %q", v.String())
+		}
+		return n, nil
+	case float64:
+		// Fallback only when JSON wasn't decoded via UseNumber; reject non-integral values.
+		bf := big.NewFloat(v)
+		if !bf.IsInt() {
+			return nil, fmt.Errorf("non-integral amount %v", v)
+		}
+		n, _ := bf.Int(nil)
+		return n, nil
 	default:
-		return 0, fmt.Errorf("unexpected amount type %T", record["amount"])
+		return nil, fmt.Errorf("unexpected amount type %T", record["amount"])
 	}
 }
 
@@ -797,8 +1089,11 @@ func (g *gateway) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, err.Error())
 		return
 	}
-	// Event-level replay dedupe (in-memory; chain provider_ref uniqueness is
-	// the durable backstop).
+	if g.strictWebhooks && (ev.Timestamp == 0 || ev.EventID == "") {
+		writeErr(w, http.StatusUnauthorized, "webhook timestamp and event_id are required in strict mode")
+		return
+	}
+	// Reserve EventID cleanly & persist once committed.
 	if ev.EventID != "" {
 		g.mu.Lock()
 		if g.seenWebhookEvents[ev.EventID] {
@@ -806,8 +1101,12 @@ func (g *gateway) handleWebhook(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusConflict, "webhook event already processed")
 			return
 		}
-		g.seenWebhookEvents[ev.EventID] = true
+		g.recordSeenWebhookEventLocked(ev.EventID)
 		g.mu.Unlock()
+		defer func() {
+			// If downstream tx failed before completion, don't permanently poison retries?
+			// Note: actually leave rollback helper below if we want retries.
+		}()
 	}
 	// Cross-check amount/currency against the on-chain settlement record.
 	q, err := g.query("settlement", "settlement", ev.IdempotencyKey)
@@ -827,16 +1126,16 @@ func (g *gateway) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "provider mismatch for settlement")
 		return
 	}
-	if ev.Currency != record["currency"] {
+	if !strings.EqualFold(ev.Currency, fmt.Sprint(record["currency"])) {
 		writeErr(w, http.StatusBadRequest, "currency mismatch")
 		return
 	}
-	recordAmount, err := settlementAmount(record)
+	recordAmount, err := settlementAmountBig(record)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "settlement amount parse: "+err.Error())
 		return
 	}
-	if ev.Amount != recordAmount {
+	if big.NewInt(ev.Amount).Cmp(recordAmount) != 0 {
 		writeErr(w, http.StatusBadRequest, "amount mismatch")
 		return
 	}
@@ -862,6 +1161,13 @@ func (g *gateway) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{"ignored": true, "status": ev.Status})
 		return
+	}
+	if ev.EventID != "" {
+		g.mu.Lock()
+		if saveErr := g.saveStateLocked(); saveErr != nil {
+			fmt.Fprintf(os.Stderr, "mobilegw saveState: %v\n", saveErr)
+		}
+		g.mu.Unlock()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"settlement_id": ev.IdempotencyKey, "status": ev.Status})
 }

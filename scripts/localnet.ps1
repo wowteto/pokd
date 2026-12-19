@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
   POKD local devnet manager (tokenless, no staking).
@@ -237,7 +237,7 @@ function Start-Network {
         }
         $stdout = Join-Path $nodeHome "node.log"
         $stderr = Join-Path $nodeHome "node.err.log"
-        $proc = Start-Process -FilePath $script:Binary -ArgumentList @("start", "--home", $nodeHome) `
+        $proc = Start-Process -FilePath $script:Binary -ArgumentList @("start", "--home", $nodeHome, "--minimum-gas-prices", "0upokd") `
             -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
         Set-Content (Join-Path $nodeHome "node.pid") $proc.Id
         $started += $proc.Id
@@ -1047,8 +1047,10 @@ function Test-EconomicsE2E {
         Write-Host "movclient verifier did=$movDid task=$vTaskId"
 
         # 1d. Register the verifier DID as an economics party controlled by
-        # the separate contributor key (evaluator independence, R3-07).
+        # the separate contributor key (evaluator independence, R3-07) and bind
+        # its settlement payee address in x/identity.
         Submit-ModuleTx "identity" @("register-party", "--did", $movDid, "--controller-addresses", $contribAddr) | Out-Null
+        Submit-ModuleTx "identity" @("bind-payment-address", "--did", $movDid, "--rail", "evm", "--address", "0x1111111111111111111111111111111111111111") "validator" -HomeDir $contribHome | Out-Null
 
         # 2. Budget (simulated external funding: foundation grant evidence).
         Submit-ModuleTx "economics" @("register-budget",
@@ -1112,7 +1114,7 @@ function Test-EconomicsE2E {
         Submit-ModuleTx "settlement" @("create-settlement",
             "--provider-id", "mock-bank", "--reward-id", "e2e-reward-1",
             "--amount", "5000", "--currency", "USD",
-            "--payer-ref", "did:pokd:e2e-holder", "--payee-ref", "payee-1") | Out-Null
+            "--payer-ref", "did:pokd:e2e-holder", "--payee-ref", "0x1111111111111111111111111111111111111111") | Out-Null
 
         function E2E-Settlement-Id([long]$Nonce) {
             $ms = New-Object System.IO.MemoryStream
@@ -1267,7 +1269,7 @@ function Test-ExportImport {
         # Start imported network.
         for ($i = 0; $i -lt $Nodes; $i++) {
             $eiHome = Join-Path $eiRoot "node$i"
-            $p = Start-Process -FilePath $script:Binary -ArgumentList @("start", "--home", $eiHome) -PassThru -NoNewWindow `
+            $p = Start-Process -FilePath $script:Binary -ArgumentList @("start", "--home", $eiHome, "--minimum-gas-prices", "0upokd") -PassThru -NoNewWindow `
                 -RedirectStandardOutput (Join-Path $eiRoot "node$i.log") -RedirectStandardError (Join-Path $eiRoot "node$i.err.log")
             $eiProcs += $p
             if ($i -lt ($Nodes - 1)) { Start-Sleep -Seconds 3 }

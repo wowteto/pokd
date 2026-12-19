@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"strings"
 
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -96,8 +97,17 @@ func (m msgServer) CreateSettlement(ctx context.Context, msg *types.MsgCreateSet
 	if params.Paused {
 		return nil, errorsmod.Wrap(types.ErrState, "settlement module is paused by authority")
 	}
-	if msg.Amount <= 0 || msg.Currency == "" || msg.PayerRef == "" || msg.PayeeRef == "" {
+	if msg.Amount <= 0 || msg.PayerRef == "" || msg.PayeeRef == "" {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "amount, currency, payer and payee are required")
+	}
+	normCurrency := strings.ToUpper(strings.TrimSpace(msg.Currency))
+	if len(normCurrency) < 2 || len(normCurrency) > 12 {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "currency must be 2-12 uppercase chars")
+	}
+	for _, c := range normCurrency {
+		if !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+			return nil, errorsmod.Wrap(types.ErrInvalid, "currency contains invalid characters")
+		}
 	}
 	if params.MaxSettlementAmount > 0 && msg.Amount > params.MaxSettlementAmount {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "amount exceeds max_settlement_amount cap")
@@ -132,7 +142,7 @@ func (m msgServer) CreateSettlement(ctx context.Context, msg *types.MsgCreateSet
 		PayerRef:     msg.PayerRef,
 		PayeeRef:     msg.PayeeRef,
 		Amount:       msg.Amount,
-		Currency:     msg.Currency,
+		Currency:     normCurrency,
 		ProviderId:   msg.ProviderId,
 		Status:       types.SettlementPending,
 		CreatedAt:    ctxSDK.BlockTime().Unix(),
@@ -289,6 +299,9 @@ func (m msgServer) Reconcile(ctx context.Context, msg *types.MsgReconcile) (*typ
 	if msg.ReconciliationRef == "" {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "reconciliation_ref is required")
 	}
+	if record.Reconciled && record.ReconciliationRef != msg.ReconciliationRef {
+		return nil, errorsmod.Wrap(types.ErrState, "settlement already reconciled with a different reference")
+	}
 	record.Reconciled = true
 	record.ReconciliationRef = msg.ReconciliationRef
 	record.UpdatedAt = ctxSDK.BlockTime().Unix()
@@ -298,28 +311,13 @@ func (m msgServer) Reconcile(ctx context.Context, msg *types.MsgReconcile) (*typ
 	return &types.MsgReconcileResponse{}, nil
 }
 
-// UpdateParams replaces module params (authority-only). The authority field
-// must stay equal to the current authority — rotation goes through the
-// ceremony/governance path, not a silent params rewrite.
+// UpdateParams replaces module params (authority-only), including controlled
+// authority rotation to a valid bech32 multisig or governance module account.
+// UpdateParams replaces module operational params (authority-only) without
+// permitting sneaky authority overrides.
 func (m msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams) (*types.MsgUpdateParamsResponse, error) {
 	ctxSDK := sdk.UnwrapSDKContext(ctx)
-	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
-		return nil, err
-	}
-	if msg.Params == nil {
-		return nil, errorsmod.Wrap(types.ErrInvalid, "params are required")
-	}
-	current, err := m.GetParams(ctxSDK)
-	if err != nil {
-		return nil, err
-	}
-	if msg.Params.Authority != current.Authority {
-		return nil, errorsmod.Wrap(types.ErrInvalid, "params.authority must equal current authority")
-	}
-	if err := msg.Params.Validate(); err != nil {
-		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
-	}
-	if err := m.setParams(ctxSDK, msg.Params); err != nil {
+	if err := m.Keeper.UpdateParams(ctxSDK, msg.Signer, msg.Params); err != nil {
 		return nil, err
 	}
 	emit(ctxSDK, "settlement_params_updated",
@@ -327,6 +325,18 @@ func (m msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams)
 		sdk.NewAttribute("max_settlement_amount", fmt.Sprintf("%d", msg.Params.MaxSettlementAmount)),
 	)
 	return &types.MsgUpdateParamsResponse{}, nil
+}
+
+func (m msgServer) RotateAuthority(ctx context.Context, msg *types.MsgRotateAuthority) (*types.MsgRotateAuthorityResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	if err := m.Keeper.RotateAuthority(ctxSDK, msg.Signer, msg.NewAuthority, msg.ConfirmNewAuthority); err != nil {
+		return nil, err
+	}
+	emit(ctxSDK, "settlement_authority_rotated",
+		sdk.NewAttribute("old_authority", msg.Signer),
+		sdk.NewAttribute("new_authority", msg.NewAuthority),
+	)
+	return &types.MsgRotateAuthorityResponse{}, nil
 }
 
 func (m msgServer) load(ctx sdk.Context, settlementID string) (*types.SettlementRecord, *types.ProviderRecord, error) {

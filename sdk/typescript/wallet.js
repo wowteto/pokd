@@ -14,8 +14,12 @@ const subtle = globalThis.crypto?.subtle;
 if (!subtle) throw new Error("WebCrypto subtle unavailable: use a modern browser or Node >= 19");
 
 const hexToBytes = (hex) => {
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  const clean = hex.trim().replace(/^0x/i, "");
+  if (clean.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(clean)) {
+    throw new Error("invalid hex string");
+  }
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
   return out;
 };
 const bytesToHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -304,11 +308,26 @@ export function bech32Encode(prefix, dataBytes) {
   return prefix + "1" + [...data, ...checksum].map((d) => BECH32_CHARSET[d]).join("");
 }
 export function bech32Decode(address) {
-  const pos = address.lastIndexOf("1");
-  if (pos < 1) throw new Error("invalid bech32 address");
-  const prefix = address.slice(0, pos);
-  const data = address.slice(pos + 1).split("").map((c) => BECH32_CHARSET.indexOf(c));
+  if (typeof address !== "string" || address.length < 8 || address.length > 90) {
+    throw new Error("invalid bech32 address length");
+  }
+  if (address !== address.toLowerCase() && address !== address.toUpperCase()) {
+    throw new Error("mixed case in bech32 address");
+  }
+  const norm = address.toLowerCase();
+  const pos = norm.lastIndexOf("1");
+  if (pos < 1 || pos + 7 > norm.length) throw new Error("invalid bech32 address");
+  const prefix = norm.slice(0, pos);
+  const data = norm.slice(pos + 1).split("").map((c) => BECH32_CHARSET.indexOf(c));
   if (data.some((d) => d < 0)) throw new Error("invalid bech32 character");
+  const hrpExpand = [
+    ...prefix.split("").map((c) => c.charCodeAt(0) >> 5),
+    0,
+    ...prefix.split("").map((c) => c.charCodeAt(0) & 31),
+  ];
+  if (bech32Polymod([...hrpExpand, ...data]) !== 1) {
+    throw new Error("invalid bech32 checksum");
+  }
   const payload = convertBits(data.slice(0, -6), 5, 8, false);
   if (!payload) throw new Error("invalid bech32 padding");
   return { prefix, bytes: Uint8Array.from(payload) };

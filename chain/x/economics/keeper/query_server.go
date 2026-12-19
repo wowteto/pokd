@@ -22,6 +22,29 @@ func NewQueryServer(k Keeper) types.QueryServer {
 
 var _ types.QueryServer = (*queryServer)(nil)
 
+const (
+	defaultQueryLimit = 50
+	maxQueryLimit     = 200
+)
+
+func clampLimit(l uint32) int {
+	if l == 0 {
+		return defaultQueryLimit
+	}
+	if int(l) > maxQueryLimit {
+		return maxQueryLimit
+	}
+	return int(l)
+}
+
+func (q queryServer) Params(ctx context.Context, _ *types.QueryParamsRequest) (*types.QueryParamsResponse, error) {
+	params, err := q.GetParams(sdk.UnwrapSDKContext(ctx))
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &types.QueryParamsResponse{Params: params}, nil
+}
+
 func (q queryServer) Budget(ctx context.Context, req *types.QueryBudgetRequest) (*types.QueryBudgetResponse, error) {
 	if req == nil || req.BudgetId == "" {
 		return nil, status.Error(codes.InvalidArgument, "budget_id is required")
@@ -83,7 +106,18 @@ func (q queryServer) BadgesByDid(ctx context.Context, req *types.QueryBadgesByDi
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	return &types.QueryBadgesByDidResponse{Badges: badges}, nil
+	limit := clampLimit(req.Limit)
+	out := make([]*types.BadgeRecord, 0, len(badges))
+	for _, b := range badges {
+		if req.StartAfter != "" && b.BadgeId <= req.StartAfter {
+			continue
+		}
+		out = append(out, b)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return &types.QueryBadgesByDidResponse{Badges: out}, nil
 }
 
 func (q queryServer) Reputation(ctx context.Context, req *types.QueryReputationRequest) (*types.QueryReputationResponse, error) {
@@ -119,5 +153,16 @@ func (q queryServer) ProofsByDid(ctx context.Context, req *types.QueryProofsByDi
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	return &types.QueryProofsByDidResponse{Proofs: proofs}, nil
+	limit := clampLimit(req.Limit)
+	out := make([]*types.ContributionProofRecord, 0, len(proofs))
+	for _, p := range proofs {
+		if req.StartAfter != "" && p.ProofId <= req.StartAfter {
+			continue
+		}
+		out = append(out, p)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return &types.QueryProofsByDidResponse{Proofs: out}, nil
 }

@@ -16,12 +16,36 @@ const ModuleName = "rights"
 const StoreKey = ModuleName
 
 var (
-	ParamsKey            = []byte{0x00}
-	RightKeyPrefix       = []byte{0x01}
-	CompositionKeyPrefix = []byte{0x02}
-	ApprovalKeyPrefix    = []byte{0x03}
-	DelegationKeyPrefix  = []byte{0x04}
+	ParamsKey                  = []byte{0x00}
+	RightKeyPrefix             = []byte{0x01}
+	CompositionKeyPrefix       = []byte{0x02}
+	ApprovalKeyPrefix          = []byte{0x03}
+	DelegationKeyPrefix        = []byte{0x04}
+	RightByHolderKeyPrefix     = []byte{0x05}
+	DelegationByRightKeyPrefix = []byte{0x06}
 )
+
+// RightByHolderPrefix returns the secondary index prefix for rights held by holderRef.
+func RightByHolderPrefix(holderRef string) []byte {
+	key := append(append([]byte{}, RightByHolderKeyPrefix...), []byte(holderRef)...)
+	return append(key, 0x00)
+}
+
+// RightByHolderKey returns the secondary index key for (holderRef, rightsID).
+func RightByHolderKey(holderRef, rightsID string) []byte {
+	return append(RightByHolderPrefix(holderRef), []byte(rightsID)...)
+}
+
+// DelegationByRightPrefix returns the secondary index prefix for delegations on a right.
+func DelegationByRightPrefix(rightsID string) []byte {
+	key := append(append([]byte{}, DelegationByRightKeyPrefix...), []byte(rightsID)...)
+	return append(key, 0x00)
+}
+
+// DelegationByRightKey returns the secondary index key for (rightsID, delegationID).
+func DelegationByRightKey(rightsID, delegationID string) []byte {
+	return append(DelegationByRightPrefix(rightsID), []byte(delegationID)...)
+}
 
 // DelegationKey returns the store key for a delegation record.
 func DelegationKey(delegationID string) []byte {

@@ -8,6 +8,7 @@ option go_package = "github.com/pokd/pokd/chain/x/economics/types";
 
 // Query serves economics state.
 service Query {
+  rpc Params(QueryParamsRequest) returns (QueryParamsResponse);
   rpc Budget(QueryBudgetRequest) returns (QueryBudgetResponse);
   rpc Task(QueryTaskRequest) returns (QueryTaskResponse);
   rpc Reward(QueryRewardRequest) returns (QueryRewardResponse);
@@ -16,6 +17,11 @@ service Query {
   rpc BadgesByDid(QueryBadgesByDidRequest) returns (QueryBadgesByDidResponse);
   rpc Reputation(QueryReputationRequest) returns (QueryReputationResponse);
   rpc Eligibility(QueryEligibilityRequest) returns (QueryEligibilityResponse);
+}
+
+message QueryParamsRequest {}
+message QueryParamsResponse {
+  Params params = 1;
 }
 
 message QueryBudgetRequest {
@@ -48,6 +54,8 @@ message QueryGoodnessResponse {
 
 message QueryProofsByDidRequest {
   string did = 1;
+  uint32 limit = 2;
+  string start_after = 3;
 }
 message QueryProofsByDidResponse {
   repeated ContributionProofRecord proofs = 1;
@@ -55,6 +63,8 @@ message QueryProofsByDidResponse {
 
 message QueryBadgesByDidRequest {
   string did = 1;
+  uint32 limit = 2;
+  string start_after = 3;
 }
 message QueryBadgesByDidResponse {
   repeated BadgeRecord badges = 1;

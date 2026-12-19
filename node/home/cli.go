@@ -2,12 +2,16 @@ package homenode
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 )
+
+const defaultCommandTimeout = 30 * time.Second
 
 // CLI runs pokdd commands for queries and transactions.
 type CLI interface {
@@ -17,12 +21,16 @@ type CLI interface {
 
 // PokddCLI is a real pokdd command-line client.
 type PokddCLI struct {
-	Path    string
-	Home    string
-	ChainID string
-	Node    string
-	Account string
-	Keyring string
+	Path       string
+	Home       string
+	ChainID    string
+	Node       string
+	Account    string
+	Keyring    string
+	Fees       string
+	Gas        string
+	FeeGranter string
+	Timeout    time.Duration
 }
 
 var _ CLI = (*PokddCLI)(nil)
@@ -35,7 +43,7 @@ func (p *PokddCLI) base() []string {
 func (p *PokddCLI) QueryJSON(args ...string) (map[string]any, error) {
 	full := append([]string{"query"}, args...)
 	full = append(full, p.base()...)
-	out, err := run(p.Path, full...)
+	out, err := p.run(p.Path, full...)
 	if err != nil {
 		return nil, err
 	}
@@ -48,13 +56,24 @@ func (p *PokddCLI) QueryJSON(args ...string) (map[string]any, error) {
 
 // TxJSON runs `pokdd tx ...` signed by the configured account.
 func (p *PokddCLI) TxJSON(args ...string) (map[string]any, error) {
+	gas := p.Gas
+	if gas == "" {
+		gas = "400000"
+	}
+	fees := p.Fees
+	if fees == "" {
+		fees = "1000upokd"
+	}
 	full := append([]string{"tx"}, args...)
 	full = append(full,
 		"--from", p.Account, "--keyring-backend", p.Keyring,
 		"--home", p.Home, "--chain-id", p.ChainID, "--node", p.Node,
-		"--yes", "--gas", "400000", "--fees", "0upokd", "--output", "json",
+		"--yes", "--gas", gas, "--fees", fees, "--output", "json",
 	)
-	out, err := run(p.Path, full...)
+	if p.FeeGranter != "" {
+		full = append(full, "--fee-granter", p.FeeGranter)
+	}
+	out, err := p.run(p.Path, full...)
 	if err != nil {
 		return nil, err
 	}
@@ -68,11 +87,17 @@ func (p *PokddCLI) TxJSON(args ...string) (map[string]any, error) {
 	return resp, nil
 }
 
-func run(name string, args ...string) ([]byte, error) {
+func (p *PokddCLI) run(name string, args ...string) ([]byte, error) {
+	timeout := p.Timeout
+	if timeout <= 0 {
+		timeout = defaultCommandTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 	// #nosec G204 G702 -- name is the operator-configured pokdd binary path from
 	// the operator's own config file; args are fixed pokdd subcommands built
 	// internally and executed without a shell.
-	cmd := exec.Command(name, args...)
+	cmd := exec.CommandContext(ctx, name, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

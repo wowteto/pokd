@@ -14,6 +14,7 @@ import (
 // IdentityKeeper is the subset of x/identity used here.
 type IdentityKeeper interface {
 	IsController(ctx sdk.Context, did, addr string) (bool, error)
+	MatchesPartyRef(ctx sdk.Context, did, ref string) (bool, error)
 }
 
 // EconomicsKeeper is the subset of x/economics used here.
@@ -32,6 +33,7 @@ type SettlementKeeper interface {
 	// ConsumeSettlement claims a settlement for exactly one obligation
 	// globally (audit R3-04).
 	ConsumeSettlement(ctx sdk.Context, settlementID, consumerRef string) error
+	IsPaused(ctx sdk.Context) (bool, error)
 }
 
 // Keeper stores node-capital registry, orders, revenue and performance state.

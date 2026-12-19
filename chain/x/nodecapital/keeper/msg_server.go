@@ -125,12 +125,6 @@ func (m msgServer) PublishProject(ctx context.Context, msg *types.MsgPublishProj
 		CreatedAt:           ctxSDK.BlockTime().Unix(),
 	}
 	if err := record.Validate(); err != nil {
-		// Legal-gate failures get their own code for clients.
-		for _, t := range msg.SupportTypes {
-			if types.IsGatedSupport(t) && len(msg.LegalReviewHash) != 32 {
-				return nil, errorsmod.Wrap(types.ErrLegalGate, err.Error())
-			}
-		}
 		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
 	}
 	if _, found, err := m.GetProject(ctxSDK, record.ProjectId); err != nil {
@@ -190,9 +184,6 @@ func (m msgServer) RecordSupportIntent(ctx context.Context, msg *types.MsgRecord
 	}
 	if !contains(project.SupportTypes, msg.SupportType) {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "project does not offer this support type")
-	}
-	if types.IsGatedSupport(msg.SupportType) && len(project.LegalReviewHash) != 32 {
-		return nil, errorsmod.Wrap(types.ErrLegalGate, "support type requires legal review")
 	}
 	if msg.IntentId == "" || msg.Amount < 0 || msg.Currency == "" || len(msg.TermsHash) != 32 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "intent_id, amount, currency and terms_hash are required")
@@ -398,13 +389,13 @@ func (m msgServer) RecordRevenue(ctx context.Context, msg *types.MsgRecordRevenu
 		return nil, errorsmod.Wrap(types.ErrInvalid, "share bps exceed 10000")
 	}
 	if msg.BackerBps > 0 {
-		// Backer shares require a legally reviewed project linked to the node.
-		reviewed, err := m.nodeHasReviewedProject(ctxSDK, order.NodeId)
+		// Backer shares require a published project linked to the node.
+		published, err := m.nodeHasPublishedProject(ctxSDK, order.NodeId)
 		if err != nil {
 			return nil, err
 		}
-		if !reviewed {
-			return nil, errorsmod.Wrap(types.ErrLegalGate, "backer shares require a legally reviewed project for this node")
+		if !published {
+			return nil, errorsmod.Wrap(types.ErrState, "backer shares require a published project for this node")
 		}
 	}
 	if _, found, err := m.GetRevenue(ctxSDK, msg.RevenueId); err != nil {
@@ -476,6 +467,11 @@ func (m msgServer) LinkRevenueSettlement(ctx context.Context, msg *types.MsgLink
 	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
 		return nil, err
 	}
+	if paused, err := m.settlement.IsPaused(ctxSDK); err != nil {
+		return nil, err
+	} else if paused {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement module is paused by authority")
+	}
 	revenue, found, err := m.GetRevenue(ctxSDK, msg.RevenueId)
 	if err != nil {
 		return nil, err
@@ -502,15 +498,19 @@ func (m msgServer) LinkRevenueSettlement(ctx context.Context, msg *types.MsgLink
 	if revenue.SettlementId != "" && revenue.SettlementId != msg.SettlementId {
 		return nil, errorsmod.Wrap(types.ErrState, "revenue already linked to a different settlement")
 	}
-	order, found, err := m.GetOrder(ctxSDK, revenue.OrderId)
+	order, node, err := m.loadOrderNode(ctxSDK, revenue.OrderId)
 	if err != nil {
 		return nil, err
 	}
-	if !found {
-		return nil, errorsmod.Wrapf(types.ErrNotFound, "order %s", revenue.OrderId)
-	}
-	if settlement.PayerRef != order.CustomerDid {
+	if ok, err := m.identity.MatchesPartyRef(ctxSDK, order.CustomerDid, settlement.PayerRef); err != nil {
+		return nil, err
+	} else if !ok {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement payer_ref does not match order customer")
+	}
+	if ok, err := m.identity.MatchesPartyRef(ctxSDK, node.OperatorDid, settlement.PayeeRef); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement payee_ref does not match node operator")
 	}
 	if err := m.settlement.ConsumeSettlement(ctxSDK, msg.SettlementId, "nodecapital:revenue:"+msg.RevenueId); err != nil {
 		return nil, err
@@ -532,6 +532,11 @@ func (m msgServer) MarkRevenueSettled(ctx context.Context, msg *types.MsgMarkRev
 	ctxSDK := sdk.UnwrapSDKContext(ctx)
 	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
 		return nil, err
+	}
+	if paused, err := m.settlement.IsPaused(ctxSDK); err != nil {
+		return nil, err
+	} else if paused {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "settlement module is paused by authority")
 	}
 	revenue, found, err := m.GetRevenue(ctxSDK, msg.RevenueId)
 	if err != nil {
@@ -583,6 +588,49 @@ func (m msgServer) UpdatePerformance(ctx context.Context, msg *types.MsgUpdatePe
 	return &types.MsgUpdatePerformanceResponse{}, m.setPerformance(ctxSDK, record)
 }
 
+func (m msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams) (*types.MsgUpdateParamsResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
+		return nil, err
+	}
+	current, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Params == nil || msg.Params.Authority != current.Authority {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "params.authority must equal current authority; use RotateAuthority")
+	}
+	if err := msg.Params.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	if err := m.setParams(ctxSDK, msg.Params); err != nil {
+		return nil, err
+	}
+	return &types.MsgUpdateParamsResponse{}, nil
+}
+
+func (m msgServer) RotateAuthority(ctx context.Context, msg *types.MsgRotateAuthority) (*types.MsgRotateAuthorityResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
+		return nil, err
+	}
+	if msg.NewAuthority == "" || msg.NewAuthority != msg.ConfirmNewAuthority || msg.NewAuthority == msg.Signer {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "invalid new_authority confirmation")
+	}
+	next := &types.Params{Authority: msg.NewAuthority}
+	if err := next.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	if err := m.setParams(ctxSDK, next); err != nil {
+		return nil, err
+	}
+	emit(ctxSDK, "nodecapital_authority_rotated",
+		sdk.NewAttribute("old_authority", msg.Signer),
+		sdk.NewAttribute("new_authority", msg.NewAuthority),
+	)
+	return &types.MsgRotateAuthorityResponse{}, nil
+}
+
 // --- helpers ---
 
 func (m msgServer) loadOrderNode(ctx sdk.Context, orderID string) (*types.OrderRecord, *types.NodeRecord, error) {
@@ -603,14 +651,14 @@ func (m msgServer) loadOrderNode(ctx sdk.Context, orderID string) (*types.OrderR
 	return order, node, nil
 }
 
-func (m msgServer) nodeHasReviewedProject(ctx sdk.Context, nodeID string) (bool, error) {
+func (m msgServer) nodeHasPublishedProject(ctx sdk.Context, nodeID string) (bool, error) {
 	found := false
 	err := m.iterate(ctx, types.ProjectKeyPref, func(bz []byte) error {
 		p := &types.ProjectRecord{}
 		if err := m.cdc.Unmarshal(bz, p); err != nil {
 			return err
 		}
-		if p.NodeId == nodeID && p.Status == types.ProjectPublished && len(p.LegalReviewHash) == 32 {
+		if p.NodeId == nodeID && p.Status == types.ProjectPublished {
 			found = true
 		}
 		return nil

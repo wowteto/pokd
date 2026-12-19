@@ -33,6 +33,12 @@ var (
 	// UsageTxKeyPref indexes recorded usage tx hashes for idempotency
 	// (audit F-11): the same usage event may be recorded only once.
 	UsageTxKeyPref = []byte{0x04}
+	// AccountReservedKeyPref tracks total active unspent sponsor budget reserved
+	// per sponsor AccountAddress so one balance cannot back multiple sponsors.
+	AccountReservedKeyPref = []byte{0x05}
+	// SyncedFeeKeyPref tracks actual spend observed from live x/feegrant
+	// spend-limit decreases per sponsor (R3-09 fix).
+	SyncedFeeKeyPref = []byte{0x06}
 )
 
 // SponsorKey returns the store key for a sponsor.
@@ -67,6 +73,16 @@ func UsageTxKey(sponsorID, txHash string) []byte {
 	key := append(append([]byte{}, UsageTxKeyPref...), []byte(sponsorID)...)
 	key = append(key, 0x00)
 	return append(key, []byte(txHash)...)
+}
+
+// AccountReservedKey returns the store key for an account's total reserved budget.
+func AccountReservedKey(accountAddress string) []byte {
+	return append(append([]byte{}, AccountReservedKeyPref...), []byte(accountAddress)...)
+}
+
+// SyncedFeeKey returns the store key for synced feegrant spend of a sponsor.
+func SyncedFeeKey(sponsorID string) []byte {
+	return append(append([]byte{}, SyncedFeeKeyPref...), []byte(sponsorID)...)
 }
 
 // PrefixEndBytes returns the end key for a prefix.

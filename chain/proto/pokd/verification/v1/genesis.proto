@@ -17,6 +17,16 @@ message Params {
   uint32 max_tasks_per_block = 4;
 }
 
+message VerifierNonceRecord {
+  bytes verifier_pubkey = 1;
+  uint64 last_nonce = 2;
+}
+
+message BlockHashRecord {
+  int64 height = 1;
+  bytes block_hash = 2;
+}
+
 // GenesisState is the initial verification state.
 message GenesisState {
   Params params = 1;
@@ -25,4 +35,6 @@ message GenesisState {
   repeated AttestationRecord attestations = 4;
   repeated PomvRecord pomv = 5;
   repeated DisputeRecord disputes = 6;
+  repeated VerifierNonceRecord verifier_nonces = 7;
+  repeated BlockHashRecord recent_block_hashes = 8;
 }

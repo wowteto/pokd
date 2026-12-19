@@ -8,6 +8,7 @@ import (
 
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 
 	authoritytypes "github.com/pokd/pokd/chain/x/authority/types"
 
@@ -17,12 +18,18 @@ import (
 // ActionPayload is the JSON payload executed after a proposal passes.
 // Fields are hex where bytes are required.
 type ActionPayload struct {
-	OperatorID         string `json:"operator_id"`
+	OperatorID         string `json:"operator_id,omitempty"`
 	ConsensusPubkey    string `json:"consensus_pubkey_hex,omitempty"`
 	NewConsensusPubkey string `json:"new_consensus_pubkey_hex,omitempty"`
 	Power              int64  `json:"power,omitempty"`
 	Moniker            string `json:"moniker,omitempty"`
 	MetadataHash       string `json:"metadata_hash,omitempty"`
+	MaxPowerBps        uint32 `json:"max_power_bps,omitempty"`
+	NewAuthority       string `json:"new_authority,omitempty"`
+	Paused             *bool  `json:"paused,omitempty"`
+	UpgradeName        string `json:"upgrade_name,omitempty"`
+	UpgradeHeight      int64  `json:"upgrade_height,omitempty"`
+	UpgradeInfo        string `json:"upgrade_info,omitempty"`
 }
 
 type msgServer struct {
@@ -130,6 +137,9 @@ func (m msgServer) SubmitProposal(ctx context.Context, msg *types.MsgSubmitPropo
 	}
 	if !types.ValidActionType(msg.ActionType) {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "unknown action type")
+	}
+	if !types.BodyAllowsAction(body, msg.ActionType) {
+		return nil, errorsmod.Wrapf(types.ErrUnauthorized, "body %q mandate does not authorize %s", body.BodyId, msg.ActionType)
 	}
 	if len(msg.TitleHash) != 32 || len(msg.DescriptionHash) != 32 || len(msg.ConflictDisclosureHash) != 32 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "title, description and disclosure hashes are required")
@@ -269,19 +279,36 @@ func (m msgServer) EmergencySuspend(ctx context.Context, msg *types.MsgEmergency
 		return nil, errorsmod.Wrap(types.ErrInvalid, "emergency requires an executable action")
 	}
 	// Audit F-06: emergency powers are break-glass *suspension* only. A single
-	// security member (1-of-n trust, handled by oversight ratification) may
-	// remove a validator or reduce its power, but may never add a validator
-	// or rotate a consensus key — those require full governance. This bounds
-	// the blast radius of one compromised security-member key: it can halt a
-	// validator (liveness), but cannot seize consensus with its own key.
-	switch msg.ActionType {
-	case types.ActionAuthorityAddValidator, types.ActionAuthorityRotateKey:
-		return nil, errorsmod.Wrap(types.ErrInvalid, "emergency powers cannot add validators or rotate consensus keys; use full governance")
-	case types.ActionAuthorityUpdatePower:
-		var payload ActionPayload
+	// security member may remove a validator, strictly decrease validator power,
+	// or activate settlement pause; all changes are snapshotted and automatically
+	// rolled back when expired or rejected by oversight.
+	var payload ActionPayload
+	if len(msg.ActionPayload) > 0 {
 		if err := json.Unmarshal(msg.ActionPayload, &payload); err != nil {
 			return nil, errorsmod.Wrap(types.ErrInvalid, "invalid action payload: "+err.Error())
 		}
+	}
+	var snap *types.EmergencySnapshotRecord
+	switch msg.ActionType {
+	case types.ActionAuthorityRemoveValidator:
+		current, found, err := m.authority.GetValidator(ctxSDK, payload.OperatorID)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, errorsmod.Wrapf(types.ErrNotFound, "operator %s", payload.OperatorID)
+		}
+		snap = &types.EmergencySnapshotRecord{
+			ProposalId:           msg.ProposalId,
+			TargetKind:           "validator_upsert",
+			OperatorId:           current.OperatorId,
+			ConsensusPubkey:      append([]byte(nil), current.ConsensusPubkey...),
+			PreviousPower:        current.Power,
+			PreviousMoniker:      current.Moniker,
+			PreviousMetadataHash: current.MetadataHash,
+			Existed:              true,
+		}
+	case types.ActionAuthorityUpdatePower:
 		current, found, err := m.authority.GetValidator(ctxSDK, payload.OperatorID)
 		if err != nil {
 			return nil, err
@@ -292,6 +319,34 @@ func (m msgServer) EmergencySuspend(ctx context.Context, msg *types.MsgEmergency
 		if payload.Power <= 0 || payload.Power >= current.Power {
 			return nil, errorsmod.Wrap(types.ErrInvalid, "emergency power update must strictly decrease validator power")
 		}
+		snap = &types.EmergencySnapshotRecord{
+			ProposalId:           msg.ProposalId,
+			TargetKind:           "validator_upsert",
+			OperatorId:           current.OperatorId,
+			ConsensusPubkey:      append([]byte(nil), current.ConsensusPubkey...),
+			PreviousPower:        current.Power,
+			PreviousMoniker:      current.Moniker,
+			PreviousMetadataHash: current.MetadataHash,
+			Existed:              true,
+		}
+	case types.ActionSettlementPause:
+		if m.settlement == nil {
+			return nil, errorsmod.Wrap(types.ErrInvalid, "settlement keeper not wired")
+		}
+		if payload.Paused == nil || !*payload.Paused {
+			return nil, errorsmod.Wrap(types.ErrInvalid, "emergency powers may only enable settlement pause")
+		}
+		sp, err := m.settlement.GetParams(ctxSDK)
+		if err != nil {
+			return nil, err
+		}
+		snap = &types.EmergencySnapshotRecord{
+			ProposalId:     msg.ProposalId,
+			TargetKind:     "settlement_pause",
+			PreviousPaused: sp.Paused,
+		}
+	default:
+		return nil, errorsmod.Wrap(types.ErrInvalid, "emergency powers only permit validator removal/power-cut or settlement pause")
 	}
 	if len(msg.ReasonHash) != 32 {
 		return nil, errorsmod.Wrap(types.ErrInvalid, "reason hash must be 32 bytes")
@@ -319,6 +374,11 @@ func (m msgServer) EmergencySuspend(ctx context.Context, msg *types.MsgEmergency
 	}
 	if err := m.executeAction(ctxSDK, proposal); err != nil {
 		return nil, err
+	}
+	if snap != nil {
+		if err := m.setEmergencySnapshot(ctxSDK, snap); err != nil {
+			return nil, err
+		}
 	}
 	if err := m.setProposal(ctxSDK, proposal); err != nil {
 		return nil, err
@@ -353,10 +413,61 @@ func (m msgServer) RatifyEmergency(ctx context.Context, msg *types.MsgRatifyEmer
 	}
 	if msg.Ratified {
 		proposal.Status = types.ProposalEmergencyRatified
+		_ = m.deleteEmergencySnapshot(ctxSDK, proposal.ProposalId)
 	} else {
+		m.rollbackEmergency(ctxSDK, proposal)
 		proposal.Status = types.ProposalEmergencyExpired
 	}
 	return &types.MsgRatifyEmergencyResponse{}, m.setProposal(ctxSDK, proposal)
+}
+
+func (m msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams) (*types.MsgUpdateParamsResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
+		return nil, err
+	}
+	current, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Params == nil || msg.Params.Authority != current.Authority {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "params.authority must equal current authority; use RotateAuthority")
+	}
+	if err := msg.Params.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	if err := m.setParams(ctxSDK, msg.Params); err != nil {
+		return nil, err
+	}
+	emit(ctxSDK, "governance_params_updated", sdk.NewAttribute("authority", msg.Params.Authority))
+	return &types.MsgUpdateParamsResponse{}, nil
+}
+
+func (m msgServer) RotateAuthority(ctx context.Context, msg *types.MsgRotateAuthority) (*types.MsgRotateAuthorityResponse, error) {
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	if err := m.checkAuthority(ctxSDK, msg.Signer); err != nil {
+		return nil, err
+	}
+	if msg.NewAuthority == "" || msg.NewAuthority != msg.ConfirmNewAuthority || msg.NewAuthority == msg.Signer {
+		return nil, errorsmod.Wrap(types.ErrInvalid, "invalid new_authority confirmation")
+	}
+	current, err := m.GetParams(ctxSDK)
+	if err != nil {
+		return nil, err
+	}
+	next := *current
+	next.Authority = msg.NewAuthority
+	if err := next.Validate(); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalid, err.Error())
+	}
+	if err := m.setParams(ctxSDK, &next); err != nil {
+		return nil, err
+	}
+	emit(ctxSDK, "governance_authority_rotated",
+		sdk.NewAttribute("old_authority", msg.Signer),
+		sdk.NewAttribute("new_authority", msg.NewAuthority),
+	)
+	return &types.MsgRotateAuthorityResponse{}, nil
 }
 
 // EndBlock tallies finished votes and expires stale emergencies.
@@ -391,6 +502,7 @@ func (m msgServer) EndBlock(ctx context.Context) error {
 			}
 		case types.ProposalEmergencyActive:
 			if ctxSDK.BlockHeight() > proposal.EmergencyExpiresHeight {
+				m.rollbackEmergency(ctxSDK, proposal)
 				proposal.Status = types.ProposalEmergencyExpired
 				if err := m.setProposal(ctxSDK, proposal); err != nil {
 					return err
@@ -400,6 +512,65 @@ func (m msgServer) EndBlock(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (m msgServer) rollbackEmergency(ctx sdk.Context, proposal *types.ProposalRecord) {
+	snap, found, err := m.GetEmergencySnapshot(ctx, proposal.ProposalId)
+	if err != nil || !found {
+		return
+	}
+	_ = m.deleteEmergencySnapshot(ctx, proposal.ProposalId)
+
+	switch snap.TargetKind {
+	case "validator_upsert":
+		authorityParams, err := m.authority.GetParams(ctx)
+		if err != nil {
+			emit(ctx, "emergency_rollback_skipped", sdk.NewAttribute("proposal_id", proposal.ProposalId), sdk.NewAttribute("reason", err.Error()))
+			return
+		}
+		_, exists, err := m.authority.GetValidator(ctx, snap.OperatorId)
+		if err != nil {
+			emit(ctx, "emergency_rollback_skipped", sdk.NewAttribute("proposal_id", proposal.ProposalId), sdk.NewAttribute("reason", err.Error()))
+			return
+		}
+		if !exists {
+			if err := m.authority.AddValidator(ctx, &authoritytypes.MsgAddValidator{
+				Authority:       authorityParams.Authority,
+				OperatorId:      snap.OperatorId,
+				ConsensusPubkey: snap.ConsensusPubkey,
+				Power:           snap.PreviousPower,
+				Moniker:         snap.PreviousMoniker,
+				MetadataHash:    snap.PreviousMetadataHash,
+			}); err != nil {
+				emit(ctx, "emergency_rollback_skipped", sdk.NewAttribute("proposal_id", proposal.ProposalId), sdk.NewAttribute("reason", err.Error()))
+				return
+			}
+		} else {
+			if err := m.authority.UpdateValidatorPower(ctx, &authoritytypes.MsgUpdateValidatorPower{
+				Authority:  authorityParams.Authority,
+				OperatorId: snap.OperatorId,
+				Power:      snap.PreviousPower,
+			}); err != nil {
+				emit(ctx, "emergency_rollback_skipped", sdk.NewAttribute("proposal_id", proposal.ProposalId), sdk.NewAttribute("reason", err.Error()))
+				return
+			}
+		}
+		emit(ctx, "emergency_rolled_back", sdk.NewAttribute("proposal_id", proposal.ProposalId), sdk.NewAttribute("operator_id", snap.OperatorId))
+	case "settlement_pause":
+		if m.settlement == nil {
+			return
+		}
+		sp, err := m.settlement.GetParams(ctx)
+		if err != nil {
+			emit(ctx, "emergency_rollback_skipped", sdk.NewAttribute("proposal_id", proposal.ProposalId), sdk.NewAttribute("reason", err.Error()))
+			return
+		}
+		if err := m.settlement.SetPaused(ctx, sp.Authority, snap.PreviousPaused); err != nil {
+			emit(ctx, "emergency_rollback_skipped", sdk.NewAttribute("proposal_id", proposal.ProposalId), sdk.NewAttribute("reason", err.Error()))
+			return
+		}
+		emit(ctx, "emergency_rolled_back", sdk.NewAttribute("proposal_id", proposal.ProposalId), sdk.NewAttribute("target", "settlement_pause"))
+	}
 }
 
 // --- helpers ---
@@ -550,6 +721,50 @@ func (m msgServer) executeAction(ctx sdk.Context, proposal *types.ProposalRecord
 			OperatorId:         payload.OperatorID,
 			NewConsensusPubkey: pubkey,
 		})
+	case types.ActionAuthorityUpdateParams:
+		nextParams := &authoritytypes.Params{
+			MaxPowerBps: authorityParams.MaxPowerBps,
+			Authority:   authorityAddr,
+		}
+		if payload.MaxPowerBps > 0 {
+			nextParams.MaxPowerBps = payload.MaxPowerBps
+		}
+		if payload.NewAuthority != "" {
+			nextParams.Authority = payload.NewAuthority
+		}
+		return m.authority.UpdateParams(ctx, &authoritytypes.MsgUpdateParams{
+			Authority: authorityAddr,
+			Params:    nextParams,
+		})
+	case types.ActionSettlementPause:
+		if m.settlement == nil {
+			return errorsmod.Wrap(types.ErrInvalid, "settlement keeper not wired")
+		}
+		if payload.Paused == nil {
+			return errorsmod.Wrap(types.ErrInvalid, "paused boolean is required")
+		}
+		sp, err := m.settlement.GetParams(ctx)
+		if err != nil {
+			return err
+		}
+		return m.settlement.SetPaused(ctx, sp.Authority, *payload.Paused)
+	case types.ActionSoftwareUpgrade:
+		if m.upgrade == nil {
+			return errorsmod.Wrap(types.ErrInvalid, "upgrade keeper not wired")
+		}
+		if payload.UpgradeName == "" || payload.UpgradeHeight <= ctx.BlockHeight() {
+			return errorsmod.Wrap(types.ErrInvalid, "upgrade_name and future upgrade_height required")
+		}
+		return m.upgrade.ScheduleUpgrade(ctx, upgradetypes.Plan{
+			Name:   payload.UpgradeName,
+			Height: payload.UpgradeHeight,
+			Info:   payload.UpgradeInfo,
+		})
+	case types.ActionCancelUpgrade:
+		if m.upgrade == nil {
+			return errorsmod.Wrap(types.ErrInvalid, "upgrade keeper not wired")
+		}
+		return m.upgrade.ClearUpgradePlan(ctx)
 	default:
 		return errorsmod.Wrap(types.ErrInvalid, "unknown action type")
 	}
